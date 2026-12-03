@@ -226,3 +226,15 @@ test("a relay that swaps the request gets a proof the runner refuses", async () 
     assert.equal((await runHook(hooksOf(dir).permissionRequest[0].bash, ls)).out, "");
   } finally { await relay.close(); await honest.close(); await asHook.close(); }
 });
+
+test("native Windows: each hook also carries a powershell command (no bash there), others stay bash-only", async () => {
+  const { hooksJson, hookCommandPs } = await import("../hooks.mjs");
+  const args = { node: "C:\\Program Files\\nodejs\\node.exe", sink: "http://127.0.0.1:1/x", holdMs: 8000, keyFile: "C:\\d'ata\\hook.key" };
+  const win = hooksJson({ ...args, platform: "win32" });
+  for (const [name, [h]] of Object.entries(win.hooks)) {
+    assert.match(h.powershell, new RegExp(`^& 'C:\\\\Program Files\\\\nodejs\\\\node\\.exe' .* ${name} 'http://127\\.0\\.0\\.1:1/x' \\d+ 'C:\\\\d''ata\\\\hook\\.key'$`));
+    assert.ok(h.bash, "bash stays: WSL reads it");
+  }
+  for (const p of ["darwin", "linux"]) for (const [, [h]] of Object.entries(hooksJson({ ...args, platform: p }).hooks)) assert.equal("powershell" in h, false);
+  assert.equal(hookCommandPs({ node: "n", script: "s", hook: "agentStop", sink: "u", waitMs: 5 }), "& 'n' 's' agentStop 'u' 5");
+});

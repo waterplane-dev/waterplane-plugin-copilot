@@ -68,13 +68,24 @@ export function hookCommand({ node, script = POST_SCRIPT, hook, sink, waitMs, ke
   return [shq(node), shq(script), hook, shq(sink), String(waitMs), ...(keyFile ? [shq(keyFile)] : [])].join(" ");
 }
 
-export function hooksJson({ node = process.execPath, script = POST_SCRIPT, sink, holdMs, keyFile = "" }) {
+/** PowerShell single-quoting (a quote doubles): the command Copilot runs on native Windows, where there is no bash. */
+export const psq = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+/** The same command for PowerShell: the call operator, since the first word is a quoted path. */
+export function hookCommandPs({ node, script = POST_SCRIPT, hook, sink, waitMs, keyFile = "" }) {
+  return "& " + [psq(node), psq(script), hook, psq(sink), String(waitMs), ...(keyFile ? [psq(keyFile)] : [])].join(" ");
+}
+
+export function hooksJson({ node = process.execPath, script = POST_SCRIPT, sink, holdMs, keyFile = "", platform = process.platform }) {
   const timeoutSec = hookTimeoutSec(holdMs);
   const waitMs = runnerWaitMs(timeoutSec);
   const hooks = {};
   for (const hook of HOOK_NAMES) {
     const w = hook === HELD_HOOK ? waitMs : Math.min(waitMs, QUICK_WAIT_MS);
-    hooks[hook] = [{ type: "command", bash: hookCommand({ node, script, hook, sink, waitMs: w, keyFile }), timeoutSec }];
+    const entry = { type: "command", bash: hookCommand({ node, script, hook, sink, waitMs: w, keyFile }), timeoutSec };
+    // Native Windows has no bash: without this key the hook never ran and the phone's answer was lost.
+    if (platform === "win32") entry.powershell = hookCommandPs({ node, script, hook, sink, waitMs: w, keyFile });
+    hooks[hook] = [entry];
   }
   return { version: 1, hooks };
 }

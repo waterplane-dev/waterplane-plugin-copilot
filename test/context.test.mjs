@@ -49,7 +49,7 @@ test("checkpointSample: the main conversation's lastActiveModel entry, not a sta
 test("the freshest record wins: the checkpoint over a span the exporter flushed a turn ago, a newer span over an older checkpoint", () => {
   const w = world(86);
   try {
-    const src = createContextSource({ tail: fakeTail, otelDir: w.otelDir, home: w.home });
+    const src = createContextSource({ tail: fakeTail, otelDir: w.otelDir, home: w.home, now: () => Date.parse("2026-10-05T00:00:00Z") });
     assert.equal(src.sample(ss).usedTok, 16515, "turn 2's own prompt — the span file alone said 16343 (turn 1)");
     w.append(87, 141);
     assert.equal(src.sample(ss).usedTok, 15533, "turn 3");

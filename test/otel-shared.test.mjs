@@ -13,6 +13,9 @@ import { createContextSource } from "../context.mjs";
 
 const FX = new URL("./fixtures/copilot-1.0.91/", import.meta.url);
 const OTEL = readFileSync(new URL("otel-sample.jsonl", FX), "utf8").trim().split("\n");
+// The fixture is dated 2026-10; the reader drops spans older than 50 days of the real clock, so a
+// test that cannot inject one (host.activate) stamps the span as ending now.
+const FRESH = (() => { const o = JSON.parse(OTEL[2]); o.endTime = [Math.floor(Date.now() / 1000), 0]; return JSON.stringify(o); })();
 const ID = "2dd08105-5de0-4902-9e93-8d55349bf8e7";
 const ss = { id: "wp-1", cwd: "/tmp/r", spawnedAt: 0, backendSessionId: ID };
 
@@ -24,7 +27,7 @@ function world() {
   // 3 MiB of non-chat lines before the one chat span: three 1 MiB windows deep
   const pad = JSON.stringify({ name: "other", pad: "x".repeat(16 * 1024) });
   const filler = Array.from({ length: 192 }, () => pad).join("\n");
-  writeFileSync(join(otelDir, `${ID}.jsonl`), filler + "\n" + OTEL[2] + "\n");
+  writeFileSync(join(otelDir, `${ID}.jsonl`), filler + "\n" + FRESH + "\n");
   return { home, otelDir, done: () => rmSync(home, { recursive: true, force: true }) };
 }
 
@@ -60,7 +63,7 @@ for (const via of ["activate", "copilotBackend default"]) {
     const api = makeFakeApi({ env: { COPILOT_CLI_BIN: "/nonexistent/copilot", COPILOT_HOME: home } });
     const otelDir = join(api.dataDir, "otel");
     mkdirSync(otelDir, { recursive: true });
-    writeFileSync(join(otelDir, `${ID}.jsonl`), OTEL[2] + "\n");
+    writeFileSync(join(otelDir, `${ID}.jsonl`), FRESH + "\n");
     const opened = [];
     const base = api.tail;
     api.tail = (p, ...rest) => { if (p.startsWith(otelDir)) opened.push(p); return base(p, ...rest); };

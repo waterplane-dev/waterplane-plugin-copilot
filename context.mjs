@@ -15,7 +15,7 @@
  *      — the one-turn lag this ordering removes. It still counts when it is
  *      newer (a call after the last checkpoint, or no checkpoint at all).
  *
- *   createContextSource({ otelDir, home, idOf?, tail, otel? })  (otel: the shared span reader)
+ *   createContextSource({ otelDir, home, idOf?, tail, otel?, now? })  (otel: the shared span reader; now: its clock)
  *     → { sample(ss) }
  *
  * The WINDOW is not this source's to say: Copilot shows it only on `/context`
@@ -47,8 +47,8 @@ export function checkpointSample(e) {
 /** A context sample reads up to this many 1 MiB windows of each span file (the newest span, now). */
 export const CONTEXT_WINDOWS = 64;
 
-export function createContextSource({ otelDir, home, idOf, tail, otel = null } = {}) {
-  otel ??= createOtelReader(otelDir, { tail });
+export function createContextSource({ otelDir, home, idOf, tail, otel = null, now = Date.now } = {}) {
+  otel ??= createOtelReader(otelDir, { tail, now });
   const homeDir = () => (typeof home === "function" ? home() : home);
   /** Copilot session id → { tail, last, lastTs } over its events.jsonl, checkpoint lines only. */
   const cps = new Map();

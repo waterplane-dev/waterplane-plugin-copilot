@@ -22,7 +22,7 @@ that it is not. MIT licensed.
 
 ## Plugin contract
 
-Written for waterplane plugin contract **2.2** (`"apiVersion": "2.2"`; 2.1 until 2026-10-23), tested against the main repo at
+Written for waterplane plugin contract **2.3** (`"apiVersion": "2.3"`: it sends `caps.spendUnit`; 2.2 until 2026-12-03), tested against the main repo at
 commit `ee21844c` (`node --test`, and `scripts/e2e-host.mjs` against its build); both are also in
 `package.json` under `"waterplane"`. It uses the host's 2.0 toolkit instead of its own copies:
 `api.bindConversation` (which conversation a `--continue` launch is — `slots.mjs`), `api.tail` (every
@@ -64,6 +64,11 @@ OTel files, the store or anything else.
 One host gap keeps plugin code alive: the keys-then-words dialog answer above. (The turn-end gate is
 gone: since 2.1 the host itself waits up to 1.5 s at the end edge for a context sample whose `at` is at
 or after it.)
+
+## Platforms and the hook sink
+
+- Hooks are written with both a `bash` and (on native Windows) a `powershell` command, so the phone's permission answer path works there; the `powershell` key is not yet tried on a real Windows Copilot CLI. WSL and macOS/Linux use `bash`.
+- Only `permissionRequest` answers are HMAC-proven (the key never leaves the plugin's data dir). The other lifecycle posts to the loopback sink are unauthenticated, as the core's sink contract is: they only update status, they cannot answer a prompt.
 
 ## Status: preview
 

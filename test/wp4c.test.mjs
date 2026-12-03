@@ -14,6 +14,8 @@ const FX = new URL("./fixtures/copilot-1.0.91/", import.meta.url);
 const EVENTS = new URL("events-1091.jsonl", FX).pathname;
 const OTEL = new URL("otel-sample.jsonl", FX).pathname;
 const ID = "2dd08105-5de0-4902-9e93-8d55349bf8e7";
+// the fixtures are dated 2026-10; the span reader drops spans past 50 days of ITS clock, so the tests pin it
+const now = () => Date.parse("2026-10-05T00:00:00Z");
 const ss = { id: "wp-1", cwd: "/tmp/wp0-copilot/repo", spawnedAt: 0, backendSessionId: ID };
 
 function world({ events = true, otel = true, launched = true } = {}) {
@@ -140,7 +142,7 @@ test("delivery: landed matches the whole string after `since`; userTurns lists t
 test("ledger: AI credits from the checkpoints in their own unit, tokens per model from the chat spans beside it", async () => {
   const w = world();
   try {
-    const doc = await createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir }).ledger(0);
+    const doc = await createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir, now }).ledger(0);
     assert.equal(doc.available, true);
     assert.equal(doc.unit.name, "AI credits");
     const credits = Object.values(doc.unit.perDay).reduce((a, b) => a + b, 0);
@@ -161,7 +163,7 @@ test("ledger: AI credits from the checkpoints in their own unit, tokens per mode
 test("ledger: credits without any OTel file keep kinds empty — credits are not tokens", async () => {
   const w = world({ otel: false });
   try {
-    const doc = await createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir }).ledger(0);
+    const doc = await createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir, now }).ledger(0);
     assert.equal(doc.available, true);
     assert.deepEqual(doc.totals.kinds, {});
     assert.deepEqual(doc.models, []);
@@ -177,14 +179,14 @@ test("ledger: credits and tokens are ONE population — a session this plugin di
     mkdirSync(join(w.home, "session-state", OTHER), { recursive: true });
     writeFileSync(join(w.home, "session-state", OTHER, "events.jsonl"),
       JSON.stringify({ type: "session.usage_checkpoint", timestamp: "2026-10-01T10:00:00Z", data: { totalNanoAiu: 50e9 } }) + "\n"); // a plain-terminal session: 50 AIC
-    const doc = await createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir }).ledger(0);
+    const doc = await createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir, now }).ledger(0);
     const credits = Object.values(doc.unit.perDay).reduce((a, b) => a + b, 0);
     assert.ok(Math.abs(credits - 0.547832) < 1e-9, `the foreign 50 AIC is not counted, got ${credits}`);
     assert.equal(doc.sessions, 1);
     // and with only foreign sessions on disk there is nothing of ours to report
     const lone = world({ otel: false, launched: false });
     try {
-      const d2 = await createLedger({ tail: fakeTail, home: lone.home, otelDir: lone.otelDir }).ledger(0);
+      const d2 = await createLedger({ tail: fakeTail, home: lone.home, otelDir: lone.otelDir, now }).ledger(0);
       assert.equal(d2.available, false);
     } finally { lone.done(); }
   } finally { w.done(); }
@@ -223,7 +225,7 @@ test("ledger: nothing on disk is available:false with a sentence, never zeros", 
 test("ledger: a fresh read is cached for maxAge and re-read at 0", async () => {
   const w = world({ otel: false });
   try {
-    const l = createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir });
+    const l = createLedger({ tail: fakeTail, home: w.home, otelDir: w.otelDir, now });
     const a = await l.ledger(0);
     appendFileSync(w.eventsFile, JSON.stringify({ type: "session.usage_checkpoint", timestamp: "2026-10-02T10:00:00Z", data: { totalNanoAiu: 9e9 } }) + "\n");
     assert.equal(await l.ledger(60_000), a);
@@ -240,7 +242,7 @@ test("kindsOf: the cache fields are never subtracted into a negative", () => {
 test("context: the newest chat span's whole prompt is the fill; the window is not claimed", () => {
   const w = world({ events: false });
   try {
-    const src = createContextSource({ tail: fakeTail, otelDir: w.otelDir });
+    const src = createContextSource({ tail: fakeTail, otelDir: w.otelDir, now });
     const s = src.sample(ss);
     assert.equal(s.usedTok, 15533, "mai-code-1.1-flash ended last");
     assert.equal(s.model, "mai-code-1.1-flash");
@@ -263,7 +265,7 @@ test("a --continue session's id comes through idOf (the router slot)", () => {
     const bare = { ...ss, backendSessionId: undefined };
     const idOf = () => ID;
     assert.equal(createTranscriptSource({ tail: fakeTail, home: w.home, idOf }).read(bare, "lite").turns.length, 3);
-    assert.equal(createContextSource({ tail: fakeTail, otelDir: w.otelDir, idOf }).sample(bare).usedTok, 15533);
+    assert.equal(createContextSource({ tail: fakeTail, otelDir: w.otelDir, idOf, now }).sample(bare).usedTok, 15533);
   } finally { w.done(); }
 });
 
@@ -366,5 +368,5 @@ test("caps: spendUnit equals the session's native unit", async () => {
   const { readFileSync: rf } = await import("node:fs");
   assert.equal(CAPS.spendUnit, "AI credits");
   assert.match(rf(new URL("../sessionlog.mjs", import.meta.url), "utf8"), /unit: "AI credits"/);
-  assert.equal(JSON.parse(rf(new URL("../package.json", import.meta.url), "utf8")).waterplane.apiVersion, "2.2");
+  assert.equal(JSON.parse(rf(new URL("../package.json", import.meta.url), "utf8")).waterplane.apiVersion, "2.3");
 });

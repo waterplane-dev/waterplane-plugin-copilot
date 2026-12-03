@@ -16,7 +16,7 @@
   },
   "license": "MIT",
   "waterplane": {
-    "apiVersion": "2.2",
+    "apiVersion": "2.3",
     "host": "ee21844c"
   }
 }
