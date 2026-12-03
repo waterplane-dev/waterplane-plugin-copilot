@@ -23,7 +23,7 @@ that it is not. MIT licensed.
 ## Plugin contract
 
 Written for waterplane plugin contract **2.3** (`"apiVersion": "2.3"`: it sends `caps.spendUnit`; 2.2 until 2026-12-03), tested against the main repo at
-commit `ee21844c` (`node --test`, and `scripts/e2e-host.mjs` against its build); both are also in
+commit `3c339a38` (`node --test`, and `scripts/e2e-host.mjs` against its build); both are also in
 `package.json` under `"waterplane"`. It uses the host's 2.0 toolkit instead of its own copies:
 `api.bindConversation` (which conversation a `--continue` launch is — `slots.mjs`), `api.tail` (every
 JSONL log — `jsonl.mjs`), `api.screen` (the `ask_user` form's highlight, for the key walk —
