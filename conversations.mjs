@@ -85,6 +85,28 @@ async function describe(dir) {
   };
 }
 
+/** A file's identity and content stamp; "-" when it is absent. */
+const stampOf = (st) => (st ? `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}` : "-");
+
+/**
+ * dir → `{ stamp, d }`: `describe` reads up to HEAD_MAX of every session's log, and a person's
+ * store holds hundreds of sessions (937 measured, 430 ms a listing), so a listing re-reads only
+ * the dirs whose `events.jsonl` or `workspace.yaml` changed since. Pruned to the dirs the last
+ * listing of that store saw. Only the listing uses it: `removeConversation` always reads afresh.
+ */
+const described = new Map();
+
+async function describeCached(dir, eventsStat) {
+  let ws = null;
+  try { ws = await stat(join(dir, "workspace.yaml")); } catch (e) { readFailed(e, "statting a session's workspace.yaml", dir); }
+  const stamp = `${stampOf(eventsStat)}|${stampOf(ws)}`;
+  const hit = described.get(dir);
+  if (hit && hit.stamp === stamp) return hit.d;
+  const d = await describe(dir);
+  described.set(dir, { stamp, d });
+  return d;
+}
+
 /** Copilot's sessions for `cwd`, newest first, capped. Null = the store cannot be read (ABSENT). */
 export async function listConversations(home, cwd, { limit = LIST_LIMIT } = {}) {
   const root = join(home, "session-state");
@@ -93,16 +115,24 @@ export async function listConversations(home, cwd, { limit = LIST_LIMIT } = {}) 
   const want = await real(cwd);
   if (!want) return [];
   const rows = [];
-  for (const id of names) {
-    if (!SESSION_ID_RE.test(id)) continue;
+  const seen = new Set();
+  /** Many sessions share one cwd: each distinct one is resolved once per listing. */
+  const reals = new Map();
+  const realOnce = async (p) => { if (!reals.has(p)) reals.set(p, await real(p)); return reals.get(p); };
+  // stat every session at once (the threadpool overlaps them); the logs are then read one by one
+  const ids = names.filter((id) => SESSION_ID_RE.test(id));
+  const stats = await Promise.all(ids.map((id) => stat(join(root, id, "events.jsonl"))
+    .catch((e) => { readFailed(e, "statting a session's events log", join(root, id)); return null; }))); // null: never prompted
+  for (const [i, id] of ids.entries()) {
     const dir = join(root, id);
-    let st;
-    try { st = await stat(join(dir, "events.jsonl")); } catch (e) { readFailed(e, "statting a session's events log", dir); continue; } // never prompted
-    if (!st.isFile()) continue;
-    const d = await describe(dir);
-    if (!d.cwd || (await real(d.cwd)) !== want) continue;
+    const st = stats[i];
+    if (!st?.isFile()) continue;
+    seen.add(dir);
+    const d = await describeCached(dir, st);
+    if (!d.cwd || (await realOnce(d.cwd)) !== want) continue;
     rows.push({ id, updatedAt: st.mtimeMs, ...(d.name ? { title: d.name } : {}), ...(d.firstPrompt ? { firstPrompt: d.firstPrompt } : {}) });
   }
+  for (const dir of described.keys()) if (dir.startsWith(root + sep) && !seen.has(dir)) described.delete(dir);
   rows.sort((a, b) => b.updatedAt - a.updatedAt);
   return rows.slice(0, Math.max(0, limit));
 }

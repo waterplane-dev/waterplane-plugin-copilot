@@ -180,3 +180,23 @@ test("remove: deletes exactly that dir; siblings, logs and the store stay; list 
   assert.ok(existsSync(join(outside, "keep.txt")));
   assert.deepEqual((await src.list(w.repo)).map((r) => r.id), [B]);
 });
+
+test("list: a repeat listing re-reads only what changed — a rename, a first prompt, a removed dir all show at once", async () => {
+  const w = world();
+  const a = session(w.home, A, { cwd: w.repo, events: startLine(w.repo), mtime: 1_000_000 });
+  session(w.home, B, { cwd: w.repo, events: userMsg("bee"), mtime: 2_000_000 });
+  let rows = await listConversations(w.home, w.repo);
+  assert.deepEqual(rows.map((r) => [r.id, r.title, r.firstPrompt]), [[B, undefined, "bee"], [A, undefined, undefined]]);
+  // the same listing again: nothing changed, the same rows
+  assert.deepEqual(await listConversations(w.home, w.repo), rows);
+  // Copilot names A and its first prompt lands: both show on the next listing
+  writeFileSync(join(a, "workspace.yaml"), `id: ${A}\ncwd: ${w.repo}\nname: Named Later\nsummary_count: 0\n`);
+  writeFileSync(join(a, "events.jsonl"), startLine(w.repo) + userMsg("now prompted"));
+  utimesSync(join(a, "events.jsonl"), 3_000, 3_000);
+  rows = await listConversations(w.home, w.repo);
+  assert.deepEqual(rows.map((r) => [r.id, r.title, r.firstPrompt]), [[A, "Named Later", "now prompted"], [B, undefined, "bee"]]);
+  // a workspace.yaml moved to another folder: gone from this one
+  writeFileSync(join(a, "workspace.yaml"), `id: ${A}\ncwd: ${w.other}\n`);
+  assert.deepEqual((await listConversations(w.home, w.repo)).map((r) => r.id), [B]);
+  assert.deepEqual((await listConversations(w.home, w.other)).map((r) => r.id), [A]);
+});
