@@ -29,7 +29,7 @@ import { createAttach, noteHook } from "./channel.mjs";
 import { createDialogs, hookAskRuleHit, RULE_LABEL } from "./dialogs.mjs";
 import { isShellTool } from "./toolcalls.mjs";
 import { readFailed, setWarnSink, warn } from "./warn.mjs";
-import { copilotHome, SESSION_ID_RE } from "./paths.mjs";
+import { copilotHome, privateDir, SESSION_ID_RE } from "./paths.mjs";
 import { readModels } from "./models.mjs";
 import { createDeliverySource, createTranscriptSource } from "./transcript.mjs";
 import { createLedger } from "./ledger.mjs";
@@ -357,6 +357,8 @@ export { doctorChecks as doctor } from "./setup.mjs";
 export function activate(api) {
   // fs failures that are not absence reach the daemon log, once per site, path and code an hour (warn.mjs)
   setWarnSink((m) => { try { api.log(m); } catch { /* the host's own */ } });
+  // the data dir holds the hook key, the launch modes and Copilot's span files: this user's only
+  try { privateDir(api.dataDir); privateDir(join(api.dataDir, "otel")); } catch (e) { readFailed(e, "making the data dir private", api.dataDir); }
   const pluginDir = join(api.dataDir, "copilot-plugin");
   const otelDir = join(api.dataDir, "otel");
   let holdMs = holdMsOf(api.settings());

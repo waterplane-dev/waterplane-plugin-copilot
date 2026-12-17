@@ -8,10 +8,23 @@
  * `/exit`. `<home>` is `~/.copilot`; the binary also reads `COPILOT_HOME`
  * (seen in the 1.0.91 bundle, not exercised), so it is honoured here too.
  */
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readFailed } from "./warn.mjs";
+
+/**
+ * Make `dir` (and its parents) and leave it 0700. `mkdirSync`'s `mode` applies only to a dir it
+ * creates, so a dir from an earlier version (or made by the host with the umask) stayed 0755 and
+ * other local users could list it and read what Copilot writes there 0644: the OTel span files
+ * carry model names, skill names, tool names and conversation ids. No-op for permissions on
+ * Windows, where chmod sets only the read-only bit.
+ */
+export function privateDir(dir) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") chmodSync(dir, 0o700);
+  return dir;
+}
 
 /** `COPILOT_HOME`, else `~/.copilot`. `env` is a reader so a plugin can hand in `api.env`. */
 export function copilotHome(env = (k) => process.env[k]) {

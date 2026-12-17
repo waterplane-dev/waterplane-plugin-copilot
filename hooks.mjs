@@ -21,10 +21,11 @@
  * rewritten only when its bytes change.
  */
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFailed } from "./warn.mjs";
+import { privateDir } from "./paths.mjs";
 
 /** The 13 hook names `/env` listed on 1.0.91 (unchanged from 1.0.44). */
 export const HOOK_NAMES = Object.freeze([
@@ -108,7 +109,7 @@ export function hookKey(dir, { fresh = false } = {}) {
       if (/^[0-9a-f]{64}$/.test(k)) { chmodSync(path, 0o600); return k; }
     } catch (e) { readFailed(e, "reading the hook key file", path); /* absent: made below */ }
   }
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  privateDir(dir);
   const k = randomBytes(32).toString("hex");
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, k + "\n", { mode: 0o600 });
@@ -207,7 +208,7 @@ const writeIfChanged = (path, text) => {
 
 /** Write the plugin dir. Returns whether anything changed. */
 export function writePluginDir(dir, opts) {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  privateDir(dir);
   hookKey(dir); // the runner reads it at each hook; the host makes a fresh one per activation
   const a = writeIfChanged(join(dir, "plugin.json"), JSON.stringify(pluginJson(), null, 1) + "\n");
   const b = writeIfChanged(join(dir, "hooks.json"), JSON.stringify(hooksJson({ ...opts, keyFile: hookKeyFile(dir) }), null, 1) + "\n");

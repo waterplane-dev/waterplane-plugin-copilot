@@ -48,9 +48,9 @@
  * is written into the repo or `~/.copilot`.
  */
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, mkdirSync } from "node:fs";
+import { accessSync, constants } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
-import { SESSION_ID_RE } from "./paths.mjs";
+import { privateDir, SESSION_ID_RE } from "./paths.mjs";
 import { readFailed } from "./warn.mjs";
 
 /** Always in the spawn env (`spawnEnv`), whatever the launch. */
@@ -154,7 +154,7 @@ export function buildLaunch(req, { pluginDir, otelDir, mintId = randomUUID, inhe
   if (!flags) throw new Error(`Copilot has no permission mode like "${pm}"; it offers ${PERMISSION_MODES.join(", ")}`);
   args.push(...flags);
 
-  mkdirSync(otelDir, { recursive: true });
+  privateDir(otelDir); // Copilot writes its span files 0644: the dir keeps them private
   const otelFile = join(otelDir, `${id ?? `continue-${mintId()}`}.jsonl`);
   const told = instructionsPlan(req?.instructions, inheritedEnv?.[INSTRUCTIONS_ENV]);
   return {
