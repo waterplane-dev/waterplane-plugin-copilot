@@ -73,6 +73,25 @@ export function createOtelReader(dir, { tail, now = Date.now, maxWindows } = {})
   const firsts = new Map();
   const done = new Set();
   let names = [];
+  /**
+   * conversation id → its newest chat span, kept as spans arrive: `last` ran over every kept span
+   * on each context sample (169k chat spans in a real span dir). Any change that could make it
+   * disagree with a full scan (a reset, an eviction, a file dropped, a tie) clears it whole, and
+   * the next `last` rebuilds it with the full scan's own rule.
+   */
+  let newest = null;
+  const better = (c, best) => !best || (c.at ?? 0) >= (best.at ?? 0);
+  function rebuild() {
+    newest = new Map();
+    for (const f of files.values()) for (const c of f.chats) if (c.conv && better(c, newest.get(c.conv))) newest.set(c.conv, c);
+  }
+  /** One span pushed at the end of a file: only a strictly newer one is placed without a rebuild. */
+  function noteNewest(c) {
+    if (!newest || !c.conv) return;
+    const best = newest.get(c.conv);
+    if (!best || (c.at ?? 0) > (best.at ?? 0)) newest.set(c.conv, c);
+    else if ((c.at ?? 0) === (best.at ?? 0)) newest = null; // a tie: which wins depends on file order
+  }
   /** The files to read now (opened on first sight), or null when the dir is absent. */
   function list() {
     try { names = readdirSync(dir).filter((n) => n.endsWith(".jsonl")); } catch (e) { readFailed(e, "reading the span dir", dir); names = []; return null; }
@@ -86,7 +105,7 @@ export function createOtelReader(dir, { tail, now = Date.now, maxWindows } = {})
       if (mtime < cut) {
         if (done.has(p)) continue;
         // read to its end already: its spans are past the window (evicted), only `firsts` stays
-        if (f?.read && !f.tail.more) { f.tail.close(); files.delete(p); done.add(p); continue; }
+        if (f?.read && !f.tail.more) { f.tail.close(); files.delete(p); done.add(p); newest = null; continue; }
       }
       if (!f) {
         const chats = [];
@@ -94,14 +113,17 @@ export function createOtelReader(dir, { tail, now = Date.now, maxWindows } = {})
           const c = chatOf(o);
           if (!c) return;
           chats.push(c);
+          if (c.at != null && c.at < f.minAt) f.minAt = c.at;
+          noteNewest(c);
           if (c.conv && c.at != null && !(firsts.get(c.conv) <= c.at)) firsts.set(c.conv, c.at);
         };
-        f = { chats, read: false, tail: follow(tail, p, onChat, { filter: (l) => CHAT_LINE.test(l), onReset: () => { chats.length = 0; }, maxWindows }) };
+        f = { chats, read: false, minAt: Infinity };
+        f.tail = follow(tail, p, onChat, { filter: (l) => CHAT_LINE.test(l), onReset: () => { chats.length = 0; f.minAt = Infinity; newest = null; }, maxWindows });
         files.set(p, f);
       }
       live.push(f);
     }
-    for (const p of [...files.keys()]) if (!names.includes(p.slice(dir.length + 1))) { files.get(p).tail.close(); files.delete(p); }
+    for (const p of [...files.keys()]) if (!names.includes(p.slice(dir.length + 1))) { files.get(p).tail.close(); files.delete(p); newest = null; }
     for (const p of done) if (!names.includes(p.slice(dir.length + 1))) done.delete(p);
     return live;
   }
@@ -109,10 +131,12 @@ export function createOtelReader(dir, { tail, now = Date.now, maxWindows } = {})
   function evict() {
     const cut = now() - SPAN_KEEP_MS;
     for (const f of files.values()) {
-      if (!f.chats.some((c) => c.at != null && c.at < cut)) continue;
+      if (!(f.minAt < cut)) continue; // the oldest span this file holds is inside the window
       const keep = f.chats.filter((c) => c.at == null || c.at >= cut);
       f.chats.length = 0;
       f.chats.push(...keep);
+      f.minAt = keep.reduce((m, c) => (c.at != null && c.at < m ? c.at : m), Infinity);
+      newest = null;
     }
   }
   return {
@@ -138,9 +162,8 @@ export function createOtelReader(dir, { tail, now = Date.now, maxWindows } = {})
     all: () => [...files.values()].flatMap((f) => f.chats),
     /** The newest chat span of one Copilot session id, or null. */
     last(id) {
-      let best = null;
-      for (const f of files.values()) for (const c of f.chats) if (c.conv === id && (!best || (c.at ?? 0) >= (best.at ?? 0))) best = c;
-      return best;
+      if (!newest) rebuild();
+      return newest.get(id) ?? null;
     },
     /** Session ids named by the span files themselves (`<uuid>.jsonl`): launched here, even before a first span or after its spans aged out. */
     fileIds: () => names.map((n) => n.replace(/\.jsonl$/, "").toLowerCase()).filter((n) => SESSION_ID_RE.test(n)),
