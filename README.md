@@ -69,6 +69,7 @@ or after it.)
 
 - Hooks are written with both a `bash` and (on native Windows) a `powershell` command, so the phone's permission answer path works there; the `powershell` key is not yet tried on a real Windows Copilot CLI. WSL and macOS/Linux use `bash`.
 - Only `permissionRequest` answers are HMAC-proven (the key never leaves the plugin's data dir). The other lifecycle posts to the loopback sink are unauthenticated, as the core's sink contract is: they only update status, they cannot answer a prompt.
+- The plugin's data dir, its `copilot-plugin/` (hook key) and `otel/` dirs are kept 0700 at every activation and launch, even when they already existed with wider modes: Copilot writes its span files 0644, and they name models, skills, tools and conversations. On native Windows the modes are not applied (chmod there sets only the read-only bit).
 
 ## Status: preview
 

@@ -4,7 +4,7 @@
   "version": "0.2.1",
   "maturity": "preview",
   "apiVersion": "2.3",
-  "description": "Adds GitHub Copilot CLI (measured on 1.0.91) as a backend the launcher can spawn. Its lifecycle hooks reach the daemon through this plugin's loopback sink; it installs no config or hooks in ~/.copilot and writes nothing to the repo.",
+  "description": "Adds GitHub Copilot CLI (measured on 1.0.91, checked on 1.0.98) as a backend the launcher can spawn. Its lifecycle hooks reach the daemon through this plugin's loopback sink; it installs no config or hooks in ~/.copilot and writes nothing to the repo.",
   "summary": "Lets you start GitHub Copilot CLI sessions from the phone and answer its permission questions there.",
   "places": [
     "Launcher: GitHub Copilot CLI as a program a new session can run",
