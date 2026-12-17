@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # keeps the commit pins in .github/workflows current; the plugin itself has no dependencies
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

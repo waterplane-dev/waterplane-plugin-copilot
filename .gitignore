@@ -5,3 +5,10 @@ node_modules/
 .claude/inbox
 .claude/outbox
 .outbox
+
+# secrets never belong in this repo
+.env
+.env.*
+*.pem
+*.key
+*.p12
