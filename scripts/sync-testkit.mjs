@@ -22,12 +22,12 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { execFileSync } from "node:child_process";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SRC = process.env.WATERPLANE_REPO || join(homedir(), "dev", "waterplane-public");
 const KIT = join(SRC, "packages/plugin-testkit");
 const DIST = join(SRC, "packages/shared/dist/index.js");
-const OUT = new URL("../test/vendor/plugin-testkit/", import.meta.url).pathname;
+const OUT = fileURLToPath(new URL("../test/vendor/plugin-testkit/", import.meta.url));
 const FILES = ["index.mjs", "fakeapi.mjs", "conformance.mjs", "checks.mjs"];
 // What the kit's shared.mjs re-exports: keep in step with it (the bundle test below catches a miss).
 const NAMES = [

@@ -67,7 +67,7 @@ for (let i = 0; i < argv.length; i++) if (argv[i] === "--step") for (const s of 
 const bad = wanted.filter((s) => !STEPS[s]);
 if (bad.length) { console.error(`unknown step: ${bad.join(", ")} (see --help)`); process.exit(2); }
 const selected = wanted.length ? [...new Set(wanted)] : Object.keys(STEPS).filter((k) => !STEPS[k].spends);
-const OUT = flagVal("--out") || join(tmpdir(), `copilot-spike-v2-${Date.now()}`);
+const OUT = flagVal("--out") || mkdtempSync(join(tmpdir(), "copilot-spike-v2-")); // 0700: it holds transcripts
 mkdirSync(OUT, { recursive: true });
 const BIN = flagVal("--bin") || process.env.COPILOT_CLI_BIN || "copilot";
 const MAIN = process.env.MAIN_REPO || join(homedir(), "dev", "usmc");

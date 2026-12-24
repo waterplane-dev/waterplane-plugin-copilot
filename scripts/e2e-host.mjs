@@ -87,13 +87,15 @@ let failed = false;
 const check = (c, l) => { console.log(`${c ? "PASS" : "FAIL"}: ${l}`); if (!c) failed = true; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (cond()) return true; await sleep(100); } return false; };
-const finish = () => {
+const hostGone = new Promise((r) => { host.once("exit", r); host.once("error", r); });
+const finish = async () => {
   host.kill("SIGTERM");
-  setTimeout(() => {
-    if (failed) console.log("--- host log ---\n" + hostLog.slice(-4000));
-    rmSync(TMP, { recursive: true, force: true });
-    process.exit(failed ? 1 : 0);
-  }, 500);
+  // its last writes go into TMP: removing it before the host is gone fails with ENOTEMPTY
+  await Promise.race([hostGone, sleep(5000).then(() => host.kill("SIGKILL"))]);
+  if (failed) console.log("--- host log ---\n" + hostLog.slice(-4000));
+  try { rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`left behind: ${TMP} (${e.code})`); }
+  console.log(failed ? "e2e: FAILED" : "e2e: all passed");
+  process.exit(failed ? 1 : 0);
 };
 setTimeout(() => { console.log("FAIL: timeout"); failed = true; host.kill("SIGKILL"); finish(); }, 240_000).unref();
 

@@ -44,7 +44,7 @@ export function silentReads(root = ROOT) {
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const list = silentReads();
   if (process.argv.includes("--reading")) process.stdout.write(`${list.length}\n`);
   else for (const x of list) console.log(`${x.file}:${x.line}  ${x.text}`);

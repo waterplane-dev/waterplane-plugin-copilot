@@ -20,7 +20,7 @@
 //
 // Isolation, the same as `e2e-host.mjs` plus the real CLI:
 //  - the main repo's built host (packages/host/dist/main.js) on a free loopback
-//    port (never 8770), a temp root, a temp config dir whose plugins.json is
+//    port (never 8770), a temp root and state dir, a temp config dir whose plugins.json is
 //    THIS repo, tmux and the preflight off (no tmux server is touched at all);
 //  - `COPILOT_HOME` = a temp dir, `COPILOT_AUTO_UPDATE=false`. Auth: the
 //    signed-in account's token is read from `~/.copilot/config.json` at run
@@ -73,7 +73,7 @@ const ROOT = join(TMP, "root"), CONFIG = join(TMP, "config");
 const HOME = REAL_HOME ? join(homedir(), ".copilot") : join(TMP, "copilot-home");
 for (const d of [ROOT, CONFIG, ...(REAL_HOME ? [] : [HOME])]) mkdirSync(d, { recursive: true });
 writeFileSync(join(CONFIG, "plugins.json"), JSON.stringify({ paths: [PLUGIN] }));
-const OUT = process.env.PROBE_OUT || join(tmpdir(), `copilot-probe-out-${Date.now()}`);
+const OUT = process.env.PROBE_OUT || mkdtempSync(join(tmpdir(), "copilot-probe-out-")); // 0700: it holds transcripts and the host's log
 mkdirSync(OUT, { recursive: true });
 
 /** The signed-in account's token, read now and only into the host's env. Never logged. */
@@ -92,6 +92,9 @@ const env = {
   [envName("TMUX")]: "0", [envName("PREFLIGHT")]: "0",
   [envName("PORT")]: String(PORT), [envName("HOST")]: "127.0.0.1",
   [envName("ROOT")]: ROOT, [envName("CONFIG_DIR")]: CONFIG,
+  // plugin data lives in the GLOBAL state dir: without its own, this host's plugin replaced the live
+  // daemon's hook key (its sessions' permission answers then stopped landing) and its launch records
+  [envName("STATE_DIR")]: join(TMP, "state"),
   [envName("ALLOW_PUBLIC")]: undefined,
   COPILOT_HOME: HOME,
   COPILOT_AUTO_UPDATE: "false",
@@ -143,7 +146,7 @@ async function finish(code) {
   writeFileSync(join(OUT, "host-log.txt"), hostLog.replace(/gh[opsu]_[A-Za-z0-9]{20,}/g, "<redacted>"));
   console.log(`\nreport: ${join(OUT, "probe-result.json")}`);
   console.log(`${results.filter((r) => r.pass).length}/${results.length} pass`);
-  rmSync(TMP, { recursive: true, force: true });
+  try { rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`left behind: ${TMP} (${e.code})`); }
   process.exit(code);
 }
 process.on("SIGINT", () => void finish(130));
