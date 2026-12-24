@@ -43,7 +43,7 @@ How close to claude, per fact (`facts` in `host.mjs`):
 | context | meter + log | tokens from the usage checkpoint / OTel span; **window** = `session.usage_record.usage.maxPromptTokens` of the sample's own model (1.0.98: 272000 for gpt-6-luna = `/context`'s `17k/272k`); **compactions** from `session.compaction_start`/`_complete` | never `model.turn_started.modelInfo`: under Auto it names another model (gpt-4o-mini, 128000) |
 | transcript, delivery, tokens | log | `events.jsonl` + OTel | — |
 | effort | ladder | absent | the flag is `--reasoning-effort`; ignored under Auto (this account); readable per turn from `user.message.responsesReasoning.effort` (S4b) |
-| plan | planbox | `exit_plan_mode` call posed (text = the session's `plan.md`, else the summary), closed by its completion / `abort`; approve = `2` (Accept, continue in Interactive = Manual Approval; a digit commits, measured) | keep planning ("4. Suggest changes") unmeasured: refused in words |
+| plan | planbox | `exit_plan_mode` call posed (text = the session's `plan.md`, else the summary), closed by its completion / `abort`; approve = `2` (Accept, continue in Interactive = Manual Approval; a digit commits, measured), given only if the log still shows the plan open at the tap | keep planning ("4. Suggest changes") unmeasured: refused in words |
 | mode | footer | `session.mode_changed` (written AT each Shift+Tab once the log exists): interactive = `default`, plan = `plan`, autopilot = `bypassPermissions` (read so the phone can step out of it; `set` never presses into it); also read from the main agent's `user.message.agentMode` / `permission.requested.agentMode` (a prompt's absent `agentMode` is not read: autopilot's is unmeasured); unknown again at `session.start`/`resume`/`shutdown`, except a /fork's own resume (same TUI), which keeps it; `set` = as many Shift+Tabs as the measured cycle (interactive → plan → autopilot → interactive) needs, in one answer, so plan → default never stops in autopilot | the other modes are launch flags only |
 | commands | claude's set | `copilot help commands` (no model call), once per CLI version; `local` from the one table the delivery's `startsNoTurn` also reads (`commands.mjs` `SLASH`): measured for `/context`, `/usage`, `/env`, `/fork` (true) and `/compact`, `/fleet` (false), the rest from the help text (UI true, model commands false); `/autopilot /changelog /rename /pr /chronicle /share /move` unclassified — no `local`, and the delivery treats them as prompts | — |
 | spend (session) | log | THIS host session's: the last `session.usage_checkpoint` minus the last one at or before its launch (the recorded `prepare()`, kept across a daemon restart, else `spawnedAt`) — Copilot's totals carry across a resume and a fork starts with the parent's copied checkpoints (measured), so a resumed session or a fork launched on its own no longer reports earlier launches' spend; a `/fork` typed in the session counts the whole session's; tokens, AI credits as `native`; subagents' tokens split out by their `agentId` usage records in the same window (exact to the token); no dollars; null until the launch's first checkpoint | credits are not stated per subagent |
@@ -59,7 +59,9 @@ delete (the sessions dialog, `sessionsApi.delete`) removes exactly the session d
 leaves and tolerates. `open-sessions-state.json` and `sidebar-sessions-state/` name session ids too, but
 no code in the 1.0.91 CLI bundle reads or writes them (another Copilot client does); a missing dir there is
 the same state Copilot's own delete leaves. So `remove` deletes the one dir and never touches `logs/`,
-OTel files, the store or anything else.
+OTel files, the store or anything else. It refuses when the lock, the process logs or
+`workspace.yaml` cannot be read (any failure but absence): they are what says whether the session is
+open or synced.
 
 One host gap keeps plugin code alive: the keys-then-words dialog answer above. (The turn-end gate is
 gone: since 2.1 the host itself waits up to 1.5 s at the end edge for a context sample whose `at` is at
@@ -68,12 +70,12 @@ or after it.)
 ## Platforms and the hook sink
 
 - Hooks are written with both a `bash` and (on native Windows) a `powershell` command, so the phone's permission answer path works there; the `powershell` key is not yet tried on a real Windows Copilot CLI. WSL and macOS/Linux use `bash`.
-- Only `permissionRequest` answers are HMAC-proven (the key never leaves the plugin's data dir). The other lifecycle posts to the loopback sink are unauthenticated, as the core's sink contract is: they only update status, they cannot answer a prompt.
+- Hook posts and answers are both signed (HMAC, with a 0600 key that never leaves the plugin's data dir). The core's sink takes a post from any process on this desktop, so the runner signs the hook name and payload, and the plugin ignores a post it cannot verify: another process cannot raise a permission box, end a turn or bind a waiting `--continue` session. The answer to a `permissionRequest` is proven back to the runner the same way. A session launched before the key existed (2026-10-29) and with no launch record keeps its turn edges unsigned, never a box or an answer. The runner posts to the sink's address only: no redirect, no HTTP proxy from the environment. Not covered: a process running as the same user can read the key
 - The plugin's data dir, its `copilot-plugin/` (hook key) and `otel/` dirs are kept 0700 at every activation and launch, even when they already existed with wider modes: Copilot writes its span files 0644, and they name models, skills, tools and conversations. On native Windows the modes are not applied (chmod there sets only the read-only bit).
 
 ## Status: preview
 
-This is a **preview** release (0.2.0). It needs GitHub Copilot CLI installed and signed in on the desktop that runs the waterplane daemon.
+This is a **preview** release (0.2.1). It needs GitHub Copilot CLI installed and signed in on the desktop that runs the waterplane daemon.
 
 ## Install
 
@@ -162,7 +164,9 @@ during the hold (see below).
   terminal: shell, file writes (measured), and from the 1.0.91 source the same-shaped MCP, memory
   and extension-tool dialogs; a URL, path or sandbox-bypass dialog is refused in words ("answer it
   at the terminal"). The box stays open until `permission.completed` retires it, whoever answered;
-  requests a hook decided (`resolvedByHook`) never become boxes. While the side channel is down
+  requests a hook decided (`resolvedByHook`) never become boxes. A permission dialog, a question form
+  and a plan open at the same time are not answered by keys at all: which one has the keyboard is not
+  known, and the plan's row 1 is Autopilot. While the side channel is down
   there are no boxes (`pending()` says "cannot say").
 - **Under `--allow-all` (bypassPermissions) nothing is held, except what an ask rule names.**
   Measured 2026-10-31 (TUI 1.0.91, 1.0.98 on disk, through a real host, `--allow-all` in `ps`):
@@ -189,6 +193,8 @@ during the hold (see below).
   memory only, this session, cleared when it exits or the plugin is switched off); the plugin keeps
   none. The next permission hook first asks `api.ruleAllows(session, command)`: yes only for that
   exact command line, and every yes is audited by the host (sent row, decision row, autofire note).
+  A request whose payload has a sandbox field is never answered by a rule: the box says it asks to
+  leave the sandbox and offers no option 2 (whether Copilot's hook carries such a field is not measured).
   The session row shows a badge (`allows: <command>`), a "rule kept" decision row is written when
   one appears, and the session action **Forget allow rules** drops them (`api.forgetRules`). A
   daemon older than standing rules gets NO option 2 during the hold — nothing is promised that
