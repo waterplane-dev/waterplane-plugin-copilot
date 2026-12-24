@@ -75,3 +75,23 @@ export async function drain(f) {
   while (f.more) { await tick(); if (f.advance()) read = true; }
   return read;
 }
+
+/**
+ * The entry for `key` in a cache of per-session folds (`{ tail, … }`), made on first ask. Past `max`
+ * the one not asked for longest is closed and dropped; asked again, it is read from the start. The
+ * daemon runs for weeks: a cache without a bound keeps every session it ever showed.
+ */
+export function recent(cache, key, make, max) {
+  const c = cache.get(key) ?? make();
+  cache.delete(key);
+  cache.set(key, c);
+  while (cache.size > max) {
+    const [old, dropped] = cache.entries().next().value;
+    dropped.tail.close();
+    cache.delete(old);
+  }
+  return c;
+}
+
+/** Folds kept per source: well past the sessions one desktop runs at once, each of which is asked every poll. */
+export const FOLDS_MAX = 64;

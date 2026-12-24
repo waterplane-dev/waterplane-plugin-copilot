@@ -29,7 +29,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { copilotIdResolver, eventsPath, sessionDir } from "./paths.mjs";
-import { follow } from "./jsonl.mjs";
+import { follow, recent } from "./jsonl.mjs";
 import { callFiles, resolvePath } from "./toolcalls.mjs";
 import { readFailed } from "./warn.mjs";
 
@@ -269,15 +269,11 @@ function createFolds(home, tail) {
   const folds = new Map(); // id → { fold, tail }
   return function foldFor(id) {
     const path = eventsPath(home, id);
-    let f = folds.get(id);
-    if (f) { folds.delete(id); folds.set(id, f); } // LRU touch
-    else {
+    const f = recent(folds, id, () => {
       const holder = { fold: foldEvents() };
       holder.tail = follow(tail, path, (e) => holder.fold.push(e), { onReset: () => { holder.fold = foldEvents(); } });
-      f = holder;
-      folds.set(id, f);
-      while (folds.size > MAX_CACHED) { const k = folds.keys().next().value; folds.get(k).tail.close(); folds.delete(k); }
-    }
+      return holder;
+    }, MAX_CACHED);
     const r = f.tail.advance();
     return r === null ? null : f;
   };

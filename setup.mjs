@@ -12,8 +12,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { copilotHome } from "./paths.mjs";
-import { binFound, resolveBin } from "./launch.mjs";
-import { copilotVersion } from "./host.mjs";
+import { binFound, copilotVersion, resolveBin } from "./launch.mjs";
 import { readFailed } from "./warn.mjs";
 
 export const SIGNED_IN_ROW = "copilot-signed-in";

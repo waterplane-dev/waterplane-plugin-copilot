@@ -42,7 +42,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { follow } from "./jsonl.mjs";
+import { follow, FOLDS_MAX, recent } from "./jsonl.mjs";
 import { copilotIdResolver, eventsPath, SESSION_ID_RE } from "./paths.mjs";
 import { readFailed } from "./warn.mjs";
 
@@ -217,14 +217,13 @@ export function createSessionLog({ home, idOf, tail }) {
     const id = idFor(ss);
     const h = homeDir();
     if (!id || !h) return null;
-    let c = folds.get(id);
-    if (!c) {
-      c = { f: emptyFold(), id };
-      c.tail = follow(tail, eventsPath(h, id), (e) => applyEvent(c.f, e), {
-        filter: (l) => WANT.some((w) => l.includes(w)), onReset: () => { c.f = emptyFold(); },
+    const c = recent(folds, id, () => {
+      const n = { f: emptyFold(), id };
+      n.tail = follow(tail, eventsPath(h, id), (e) => applyEvent(n.f, e), {
+        filter: (l) => WANT.some((w) => l.includes(w)), onReset: () => { n.f = emptyFold(); },
       });
-      folds.set(id, c);
-    }
+      return n;
+    }, FOLDS_MAX);
     c.tail.advance();
     return c.f;
   }

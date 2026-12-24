@@ -47,11 +47,15 @@
  * comma list, so a value the daemon's environment already holds is kept, ours appended. Nothing
  * is written into the repo or `~/.copilot`.
  */
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 import { privateDir, SESSION_ID_RE } from "./paths.mjs";
 import { readFailed } from "./warn.mjs";
+
+const execFileP = promisify(execFile);
 
 /** Always in the spawn env (`spawnEnv`), whatever the launch. */
 export const SPAWN_ENV = Object.freeze({ COPILOT_AUTO_UPDATE: "false" });
@@ -98,6 +102,14 @@ export function binFound(bin) {
   // A bare name (COPILOT_CLI_BIN=copilot-dev) is what spawn resolves through PATH.
   if (!bin || bin.includes("/") || bin.includes("\\")) return false;
   return (process.env.PATH ?? "").split(delimiter).some((dir) => dir && isAbsolute(dir) && executable(join(dir, bin)));
+}
+
+/** `copilot --version` ("GitHub Copilot CLI 1.0.91.") as "1.0.91", or null when it cannot be asked. */
+export async function copilotVersion(bin) {
+  try {
+    const { stdout } = await execFileP(bin, ["--version"], { timeout: 5000, env: { ...process.env, ...SPAWN_ENV } });
+    return /(\d+\.\d+\.\d+)/.exec(String(stdout).split("\n")[0])?.[1] ?? null;
+  } catch { return null; }
 }
 
 /**

@@ -123,8 +123,9 @@ export function createOtelReader(dir, { tail, now = Date.now, maxWindows } = {})
       }
       live.push(f);
     }
-    for (const p of [...files.keys()]) if (!names.includes(p.slice(dir.length + 1))) { files.get(p).tail.close(); files.delete(p); newest = null; }
-    for (const p of done) if (!names.includes(p.slice(dir.length + 1))) done.delete(p);
+    const here = new Set(names); // every span file ever written, at each context sample
+    for (const p of [...files.keys()]) if (!here.has(p.slice(dir.length + 1))) { files.get(p).tail.close(); files.delete(p); newest = null; }
+    for (const p of done) if (!here.has(p.slice(dir.length + 1))) done.delete(p);
     return live;
   }
   /** Drop the spans past the keep window (in place: the fold pushes into the same array). */

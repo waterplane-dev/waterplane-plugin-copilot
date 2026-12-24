@@ -16,11 +16,9 @@
  *
  * Every number and literal here is measured on Copilot 1.0.91 or says it is not.
  */
-import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
-import { binFound, buildLaunch, PERMISSION_MODES, resolveBin, SPAWN_ENV } from "./launch.mjs";
+import { binFound, buildLaunch, copilotVersion, PERMISSION_MODES, resolveBin, SPAWN_ENV } from "./launch.mjs";
 import { hookKey, parseHookPost, sealHookHandler, writePluginDir } from "./hooks.mjs";
 import { DELIVERY } from "./delivery.mjs";
 import { createSlots } from "./slots.mjs";
@@ -39,8 +37,6 @@ import { createConversationSource } from "./conversations.mjs";
 import { copilotSignIn, signInRow } from "./setup.mjs";
 import { createLogSources, createSessionLog } from "./sessionlog.mjs";
 import { createCommandSource } from "./commands.mjs";
-
-const execFileP = promisify(execFile);
 
 export const BACKEND_ID = "copilot";
 /** The contract's default hold (`PLUGIN_HOOK_HOLD_DEFAULT_MS`). twin: holdDefault */
@@ -119,14 +115,6 @@ export function withLog(ctx, ls) {
     compactions: (ss) => ls.context.compactions(ss),
     ...(typeof ctx.watch === "function" ? { watch: (ss, on) => ctx.watch(ss, on) } : {}),
   };
-}
-
-/** `copilot --version` ("GitHub Copilot CLI 1.0.91.") as "1.0.91", or null when it cannot be asked. */
-export async function copilotVersion(bin) {
-  try {
-    const { stdout } = await execFileP(bin, ["--version"], { timeout: 5000, env: { ...process.env, ...SPAWN_ENV } });
-    return /(\d+\.\d+\.\d+)/.exec(String(stdout).split("\n")[0])?.[1] ?? null;
-  } catch { return null; }
 }
 
 /** The session action that drops this session's allow rules (manifest `actions`). */
@@ -365,6 +353,7 @@ export function copilotBackend({ api, router, dialogs, pluginDir, otelDir, refre
 }
 
 export { doctorChecks as doctor } from "./setup.mjs";
+export { copilotVersion };
 
 export function activate(api) {
   // fs failures that are not absence reach the daemon log, once per site, path and code an hour (warn.mjs)

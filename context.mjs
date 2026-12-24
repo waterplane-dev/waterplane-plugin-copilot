@@ -24,7 +24,7 @@
  */
 import { createOtelReader } from "./otel.mjs";
 import { copilotIdResolver, eventsPath } from "./paths.mjs";
-import { follow } from "./jsonl.mjs";
+import { follow, FOLDS_MAX, recent } from "./jsonl.mjs";
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
 
@@ -56,17 +56,16 @@ export function createContextSource({ otelDir, home, idOf, tail, otel = null, no
   function checkpoint(id) {
     const h = homeDir();
     if (!h) return null;
-    let c = cps.get(id);
-    if (!c) {
-      c = { last: null, lastTs: -Infinity };
+    const c = recent(cps, id, () => {
+      const c = { last: null, lastTs: -Infinity };
       c.tail = follow(tail, eventsPath(h, id), (e) => {
         const ts = Date.parse(e?.timestamp);
         if (Number.isFinite(ts) && ts > c.lastTs) c.lastTs = ts;
         const s = checkpointSample(e);
         if (s && (!c.last || s.at >= c.last.at)) c.last = s;
       }, { filter: (l) => l.includes('"session.usage_checkpoint"'), onReset: () => { c.last = null; c.lastTs = -Infinity; } });
-      cps.set(id, c);
-    }
+      return c;
+    }, FOLDS_MAX);
     c.tail.advance();
     return c;
   }
