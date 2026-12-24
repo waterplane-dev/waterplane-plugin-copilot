@@ -305,3 +305,11 @@ test("R4: a pick for a question whose message only extends the one on screen is 
   assert.deepEqual(await r.qs[0].answer({ choice: 1 }), { keys: "\x1b[A\r" }, "field rows and all: the form on screen is still answered");
   r.off();
 });
+
+test("asksSandbox reads field names, never a command's words", async () => {
+  const { asksSandbox } = await import("../dialogs.mjs");
+  assert.equal(asksSandbox({ toolName: "bash", toolInput: { command: "cat sandbox.txt", description: "read the sandbox notes" }, permissionSuggestions: [] }), false);
+  assert.equal(asksSandbox({ toolInput: { command: "ls", requestSandboxBypass: false } }), false);
+  assert.equal(asksSandbox({ toolInput: { command: "ls", requestSandboxBypass: true } }), true);
+  assert.equal(asksSandbox({ toolInput: { command: "ls" }, requestSandboxPermissive: true }), true);
+});

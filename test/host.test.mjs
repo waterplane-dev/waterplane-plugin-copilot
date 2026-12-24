@@ -177,6 +177,14 @@ test("a rule a PERSON made (host-kept) answers the same command through the host
   assert.equal(asked.length, 1, "no box");
   assert.ok(post("touch b.txt", fakeHold()) instanceof Promise, "another command is held and asked as before");
 
+  // the rule names the command line, not leaving the sandbox with it: a person is asked, and told
+  const n = asked.length;
+  assert.ok(postHook(api, { hook: "permissionRequest", payload: { ...sample("permissionRequest"), sessionId: ID, toolInput: { command: "touch a.txt", requestSandboxBypass: true } } }) instanceof Promise);
+  for (let i = 0; i < 40 && asked.length === n; i++) await new Promise((r) => setTimeout(r, 50));
+  const box = asked.find((d) => /outside Copilot's sandbox/.test(d.question));
+  assert.ok(box, "the box says what it asks");
+  assert.equal(box.options.some((o) => o.remember), false, "and offers no rule");
+
   const action = api._calls.on.find((x) => x.event === "action").fn;
   assert.ok(manifest.actions.some((a) => a.id === host.FORGET_ACTION && a.scope === "session"), "the action is declared");
   assert.deepEqual(action({ action: host.FORGET_ACTION, sessionId: "wp-9" }), { ok: true, message: "Forgot 1 allow rule: Copilot asks again." });

@@ -26,7 +26,7 @@ import { DELIVERY } from "./delivery.mjs";
 import { createSlots } from "./slots.mjs";
 import { createTurnSource, emitTurn, turnEdge } from "./turns.mjs";
 import { createAttach, noteHook } from "./channel.mjs";
-import { createDialogs, hookAskRuleHit, RULE_LABEL } from "./dialogs.mjs";
+import { asksSandbox, createDialogs, hookAskRuleHit, RULE_LABEL } from "./dialogs.mjs";
 import { isShellTool } from "./toolcalls.mjs";
 import { readFailed, setWarnSink, warn } from "./warn.mjs";
 import { copilotHome, privateDir, SESSION_ID_RE } from "./paths.mjs";
@@ -285,8 +285,9 @@ export function makeHookHandler({ router, dialogs, now = Date.now, attended = ()
     if (msg.hook === "permissionRequest") {
       // A rule a PERSON made with option 2 during an earlier hold: exactly this command, this
       // session — kept and judged by the host's answer gate, never here. Asked before the "is
-      // anybody watching" test: it is their standing answer.
-      const byRule = ruleAllows?.(slot, msg.payload);
+      // anybody watching" test: it is their standing answer. It never covers leaving the sandbox:
+      // the rule names only the command line.
+      const byRule = asksSandbox(msg.payload) ? null : ruleAllows?.(slot, msg.payload);
       if (byRule) return byRule;
       // Launched `--allow-all`: answered at once unless an ask rule (or a sandbox) needs a person.
       const byMode = allowAllAnswer({ launches, dialogs, slot, payload: msg.payload, rulesSupported });

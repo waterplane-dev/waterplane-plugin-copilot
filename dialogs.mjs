@@ -296,8 +296,21 @@ function identOf(command, commands) {
   return command ? command.trim().split(/\s+/)[0] : null;
 }
 
+/**
+ * Does a permission hook's payload ask to leave Copilot's sandbox? Read off its FIELD names (the
+ * terminal dialog's are `requestSandboxBypass` / `requestSandboxPermissive`; whether a hook carries
+ * them is not measured), never its words: a command may well say "sandbox". The box then says so,
+ * and no standing rule covers it: a rule was made for the command inside the sandbox.
+ */
+export function asksSandbox(v, depth = 0) {
+  if (!v || typeof v !== "object" || depth > 5) return false;
+  return Object.entries(v).some(([k, x]) => (/sandbox/i.test(k) && x != null && x !== false && x !== "") || asksSandbox(x, depth + 1));
+}
+const SANDBOX_NOTE = "It asks to run outside Copilot's sandbox.";
+
 /** The question, in the CLI's words where it has them. */
-function questionOf(r) {
+const questionOf = (r) => (r.sandbox ? `${plainQuestion(r)}\n${SANDBOX_NOTE}` : plainQuestion(r));
+function plainQuestion(r) {
   if (r.shell) return ["Do you want to run this command?", r.command, r.intention].filter(Boolean).join("\n");
   const tq = r.phase !== "hook" ? tuiQuestion(r.prompt) : null;
   if (tq) return tq;
@@ -351,8 +364,9 @@ export function hookBoxWords(payload, { rulesSupported = true } = {}) {
   const input = payload?.toolInput && typeof payload.toolInput === "object" ? payload.toolInput : null;
   const shell = SHELL_TOOLS.has(toolName);
   const command = shell ? str(input?.command) ?? "" : null;
-  const r = { shell, toolName, command, toolInput: shell ? null : input, intention: null, phase: "hook", prompt: null };
-  const options = shell ? shellOptions(identOf(command, null), "hook", { command, rulesSupported }) : TOOL_OPTIONS;
+  const sandbox = asksSandbox(payload);
+  const r = { shell, toolName, command, toolInput: shell ? null : input, intention: null, phase: "hook", prompt: null, sandbox };
+  const options = shell ? shellOptions(identOf(command, null), "hook", { command, rulesSupported: rulesSupported && !sandbox }) : TOOL_OPTIONS;
   // the gate's two readings: `gateRefusal` (each label) and `dialogAskRuleHit` (each label, then any
   // `remember` key and label)
   const readings = [options.map((o) => o.label),
@@ -444,6 +458,7 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
       toolName: f.toolName, shell: f.shell, command: f.command ?? null, intention: f.intention ?? null,
       toolInput: f.toolInput ?? null, ident: identOf(f.command, f.commands), cwd: f.cwd ?? null,
       phase: f.phase, confirmed: !!f.confirmed, typedAt: null, settle: null, at: now(), prompt: null, offersRule: true,
+      sandbox: !!f.sandbox,
     };
     setPrompt(r, f.prompt, f.permissionRequest);
     r.dialog = {
@@ -455,7 +470,7 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
     return r;
   }
 
-  const optionsOf = (r) => (r.shell ? shellOptions(r.ident, r.phase, { offersRule: r.offersRule, command: r.command, rulesSupported, keysThenTyped: keysThen() }) : r.phase === "hook" ? TOOL_OPTIONS : TOOL_OPTIONS_TUI);
+  const optionsOf = (r) => (r.shell ? shellOptions(r.ident, r.phase, { offersRule: r.offersRule, command: r.command, rulesSupported: rulesSupported && !r.sandbox, keysThenTyped: keysThen() }) : r.phase === "hook" ? TOOL_OPTIONS : TOOL_OPTIONS_TUI);
 
   /** What `permission.requested` says the terminal dialog is: its `promptRequest`, and whether a shell one has row 2. */
   function setPrompt(r, prompt, pr) {
@@ -749,6 +764,7 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
     const command = shell ? str(toolInput?.command) : null;
     // Too little to ask anybody, or no hold to wait on: Copilot shows its own dialog.
     if (!toolName || (shell && !command) || !hold || typeof hold.onExpired !== "function") return {};
+    const sandbox = asksSandbox(payload);
     const cwd = str(payload?.cwd) ?? rawCwd(slot); // the hook's own cwd: the one Copilot resolves a patch in
     const hit = toolCallFor(slot, toolName, command, toolInput, cwd);
     // A hook re-fired for a call whose dialog is already held (same tool, same command or input; its
@@ -757,7 +773,7 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
     // expiry callback no longer flips the dialog to the terminal route.
     if (!hit) {
       const sameInput = (x) => (shell ? x.command === command : JSON.stringify(x.toolInput) === JSON.stringify(toolInput));
-      const prev = findOpen(slot, (x) => x.phase === "hook" && x.settle && x.toolName === toolName && sameInput(x));
+      const prev = findOpen(slot, (x) => x.phase === "hook" && x.settle && x.toolName === toolName && x.sandbox === sandbox && sameInput(x));
       if (prev) {
         const old = prev.settle;
         const again = new Promise((resolve) => { prev.settle = resolve; });
@@ -769,7 +785,7 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
     }
     const r = makeRecord(slot, {
       id: hit?.toolCallId ?? `copilot-perm-${now()}-${++minted}`, toolCallId: hit?.toolCallId,
-      toolName, shell, command, intention: hit?.intention, toolInput: shell ? null : toolInput, phase: "hook", cwd,
+      toolName, shell, command, intention: hit?.intention, toolInput: shell ? null : toolInput, phase: "hook", cwd, sandbox,
     });
     const held = new Promise((resolve) => { r.settle = resolve; });
     const mine = r.settle;
