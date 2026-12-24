@@ -318,9 +318,10 @@ export function copilotBackend({ api, router, dialogs, pluginDir, otelDir, refre
   const idOf = (ss) => router.idOf(ss);
   const sessionLog = createSessionLog({ home, idOf, tail });
   router.setForkReader?.((ss) => sessionLog.forkOf(ss));
+  dialogs.setPlanReader?.((ss) => !!sessionLog.fold(ss)?.plan);
   // A session's spend counts from its launch: the recorded prepare() (kept across a daemon restart,
   // where the host's spawnedAt is the moment the pane was picked back up), else spawnedAt.
-  const ls = createLogSources(sessionLog, { sinceOf: (ss) => launches?.get(ss?.id)?.at ?? ss?.spawnedAt });
+  const ls = createLogSources(sessionLog, { sinceOf: (ss) => launches?.get(ss?.id)?.at ?? ss?.spawnedAt, inFront: (ss) => dialogs.inFront?.(ss) ?? null });
   // ONE span reader for the ledger and the context gauge: one follower per span file, not two.
   otel ??= createOtelReader(otelDir, { tail, maxWindows: 1 });
   const ledger = createLedger({ home, otelDir, tail, otel, launchedAt: (id) => launches?.launchedAt?.(id) ?? null });

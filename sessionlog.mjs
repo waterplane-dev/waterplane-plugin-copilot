@@ -241,8 +241,11 @@ export function createSessionLog({ home, idOf, tail }) {
 }
 
 /** The 2.2 sources over one session log. `caps` = the descriptor's caps (for the mode set). */
-/** `sinceOf(ss)`: when the host session's launch ran (ms) — its spend counts from there. */
-export function createLogSources(log, { pollMs = 500, sinceOf = (ss) => ss?.spawnedAt } = {}) {
+/**
+ * `sinceOf(ss)`: when the host session's launch ran (ms) — its spend counts from there.
+ * `inFront(ss)`: the name of another dialog open in the terminal, which could take a plan's key, or null.
+ */
+export function createLogSources(log, { pollMs = 500, sinceOf = (ss) => ss?.spawnedAt, inFront = () => null } = {}) {
   const mode = {
     current(ss) { const f = log.fold(ss); return f ? modeOf(f.mode) : null; },
     async set(ss, target) {
@@ -287,12 +290,20 @@ export function createLogSources(log, { pollMs = 500, sinceOf = (ss) => ss?.spaw
         if (!f) return;
         if (shown && (!f.plan || f.plan.id !== shown)) { const id = shown; shown = null; on.closed(id); }
         if (f.plan && f.plan.id !== shown) {
-          shown = f.plan.id;
+          const id = shown = f.plan.id;
           on.posed({
-            id: f.plan.id, text: log.planText(ss, f.plan),
+            id, text: log.planText(ss, f.plan),
             // "2. Accept plan and continue in Interactive execution mode (Manual Approval…)" — a digit
             // commits the row (measured); never row 1, which would switch to Autopilot.
-            approve: async () => ({ keys: "2" }),
+            // Asked again at the tap: the box is up to a poll behind the log, and a `2` typed after
+            // the plan was answered at the desk would land in whatever is there now — at a
+            // permission dialog it is "Yes, and don't ask again".
+            approve: async () => {
+              if (log.fold(ss)?.plan?.id !== id) return { ok: false, reason: "that plan is no longer open — it was answered or withdrawn" };
+              const other = inFront(ss);
+              if (other) return { ok: false, reason: `${other} is open as well, so the phone cannot tell which one the key would reach — answer the plan at the terminal` };
+              return { keys: "2" };
+            },
             keepPlanning: async () => ({ ok: false, reason: "Copilot's \"Suggest changes\" row was not measured from the phone; answer it at the terminal." }),
           });
         }

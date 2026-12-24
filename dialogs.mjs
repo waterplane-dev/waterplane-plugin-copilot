@@ -437,6 +437,11 @@ function readLines(path, from, max, dropFirst = false) {
 export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallWaitMs = TOOLCALL_WAIT_MS, now = Date.now, rulesSupported = true, keysThenTyped = false, askKeysMeasured = ASK_KEYS_MEASURED, screen = () => null, onAnswered = () => {}, onAbort = () => {} } = {}) {
   const homeDir = () => (typeof home === "function" ? home() : home);
   let minted = 0;
+  /** `(ss) => bool`: is Copilot's plan dialog open (sessionlog.mjs)? Its row 1 switches to Autopilot, so no other dialog's key may reach it. */
+  let planOpen = null;
+  const setPlanReader = (fn) => { planOpen = typeof fn === "function" ? fn : null; };
+  const planUp = (slot) => { try { return planOpen?.(slot.ss) === true; } catch { return false; } };
+  const PLAN_UP = "Copilot's plan dialog is open as well, so the phone cannot tell which one the keys would reach — answer at the terminal";
 
   /** Per-slot state: open dialogs by id (insertion order = the order Copilot asked) and the events tail. */
   const st = (slot) => (slot.state.dialogs ??= { open: new Map(), offset: null, fileIdentity: null, size: null, timer: null, recent: [], asks: new Set(), told: 0, questions: new Map(), trust: null });
@@ -512,6 +517,7 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
     // An ask_user form is open too: which of the two has the keyboard is not known, and a digit or
     // Esc meant for this dialog must never land in the form (or the reverse).
     if (st(slot).questions.size || st(slot).asks.size) return { ok: false, reason: "Copilot's question form is open as well, so the phone cannot tell which one the keys would reach — answer this dialog at the terminal" };
+    if (planUp(slot)) return { ok: false, reason: PLAN_UP };
     const words = text && choice === 3 ? raw : null;
     // Refused here, before anything counts as typed, on the host's own rule (`sourceTypedProblem`).
     const bad = words != null ? typedProblem(words) : null;
@@ -581,6 +587,7 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
     readTail(slot);
     if (!s.questions.has(rec.id)) return { ok: false, reason: "that question is no longer open — it was answered or withdrawn" };
     if (findOpen(slot, (x) => x.phase === "tui")) return { ok: false, reason: "a Copilot permission dialog is open as well, so the phone cannot tell which one the keys would reach — answer the question at the terminal" };
+    if (planUp(slot)) return { ok: false, reason: PLAN_UP };
     let rows = null;
     try { rows = screen(slot.hostId)?.rows(60) ?? null; } catch { rows = null; }
     const cur = askCursor(rows, rec.labels, rec.message ?? "", rec.field ?? "");
@@ -924,11 +931,20 @@ export function createDialogs({ router, home, pollMs = EVENTS_POLL_MS, toolCallW
     },
   };
 
+  /** The dialog here that has, or may have, the terminal's keyboard, by name; null when none is open. */
+  function inFront(ss) {
+    const slot = router.peek(ss?.id);
+    if (!slot) return null;
+    try { readTail(slot); } catch { /* what is known stands */ }
+    if (findOpen(slot, (x) => x.phase === "tui")) return "a Copilot permission dialog";
+    return st(slot).questions.size || st(slot).asks.size ? "Copilot's question form" : null;
+  }
+
   /** Has Copilot's log said allow-all is OFF now (`session.permissions_changed`)? Reads the tail first. */
   function allowAllOff(slot) {
     try { readTail(slot); } catch { /* unreadable: the launch decides */ }
     return st(slot).allowAll === false;
   }
 
-  return { answerHook, onEvent, readTail, retireAll, poke, source, questions, allowAllOff, checkTrust };
+  return { answerHook, onEvent, readTail, retireAll, poke, source, questions, allowAllOff, checkTrust, setPlanReader, inFront };
 }

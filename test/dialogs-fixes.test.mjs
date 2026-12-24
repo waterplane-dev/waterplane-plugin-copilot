@@ -313,3 +313,23 @@ test("asksSandbox reads field names, never a command's words", async () => {
   assert.equal(asksSandbox({ toolInput: { command: "ls", requestSandboxBypass: true } }), true);
   assert.equal(asksSandbox({ toolInput: { command: "ls" }, requestSandboxPermissive: true }), true);
 });
+
+test("a key for a permission dialog or a question is not given while the plan dialog is open (its row 1 is Autopilot)", async () => {
+  const r = rig({ screen: () => ({ rows: () => [] }) });
+  r.tick();
+  let plan = true;
+  r.dialogs.setPlanReader((ss) => ss.id === "wp-1" && plan);
+  r.append(start("call_P", "bash", { command: "touch a.txt" }), shellRequested("call_P", "touch a.txt"));
+  r.tick();
+  assert.equal(r.dialogs.inFront(r.ss), "a Copilot permission dialog", "and the plan is told about this one");
+  assert.match((await r.asked[0].answer(1)).reason, /plan dialog is open as well/);
+  plan = false;
+  assert.deepEqual(await r.asked[0].answer(1), { keys: "1" });
+  r.append(complete("call_P"), start("call_Q", "ask_user", S3.toolExecutionStart.data.arguments));
+  r.tick();
+  assert.equal(r.dialogs.inFront(r.ss), "Copilot's question form");
+  plan = true;
+  assert.match((await r.qs[0].answer({ choice: 1 })).reason, /plan dialog is open as well/);
+  r.off();
+  assert.equal(r.dialogs.inFront({ id: "wp-none" }), null);
+});

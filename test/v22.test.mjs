@@ -167,3 +167,18 @@ test("/fork: the slot adopts the id its OWN log names; subagent ids stay unbound
   assert.equal(slots.has(OLD), false);
   assert.equal(slots.route({ sessionId: SUB, cwd: "/probe/repo" }), null);
 });
+
+test("plan: approve types nothing once the plan is answered, or while another dialog could take the key", async () => {
+  const evs = lines("probe-main-1098.jsonl");
+  let f = replay(upTo(evs, (e) => e.type === "tool.execution_start" && e.data?.toolName === "exit_plan_mode")), other = null;
+  const ls = createLogSources({ fold: () => f, planText: (_s, p) => p.summary }, { pollMs: 1e6, inFront: () => other });
+  let box;
+  const off = ls.plan.watch(SS, { posed: (p) => { box = p; }, closed() {} });
+  other = "a Copilot permission dialog";
+  assert.match((await box.approve()).reason, /permission dialog is open as well/);
+  other = null;
+  assert.deepEqual(await box.approve(), { keys: "2" });
+  f = replay(evs); // answered at the desk; the box has not been retired yet (no poll since)
+  assert.match((await box.approve()).reason, /no longer open/);
+  off();
+});
