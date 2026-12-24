@@ -26,7 +26,7 @@ export const WRITE_TOOLS = new Set(["edit", "create", "write", "str_replace", "s
 const WRITE_COMMANDS = new Set(["create", "str_replace", "insert", "undo_edit", "write", "edit"]);
 
 const str = (v) => (typeof v === "string" && v ? v : undefined);
-const PATCH_HEADER_RE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): *(.+?)\s*$/gm;
+const PATCH_HEADER_RE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): *(.+)$/gm; // no `\s*$`: over a long run of spaces it took seconds
 /** The keys a call's or a hook's object arguments name a file under. */
 const PATH_KEYS = ["file_path", "path", "filePath", "fileName"];
 
@@ -57,6 +57,6 @@ export function callFiles(name, args, cwd) {
   // `str_replace_editor {command: "view"}` is a read under a write tool's name: no file written.
   if (typeof args?.command === "string" && !WRITE_COMMANDS.has(args.command)) return [];
   const patch = typeof args === "string" ? args : str(args?.input) ?? str(args?.patch);
-  const raw = patch != null ? [...patch.matchAll(PATCH_HEADER_RE)].map((m) => m[1]) : [inputFile(args)].filter(Boolean);
+  const raw = patch != null ? [...patch.matchAll(PATCH_HEADER_RE)].map((m) => m[1].trimEnd()).filter(Boolean) : [inputFile(args)].filter(Boolean);
   return raw.map((p) => resolvePath(p, cwd));
 }

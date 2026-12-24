@@ -112,3 +112,10 @@ test("transcript: a resume into another root lists the earlier relative write un
   const [t] = f.doc("full");
   assert.deepEqual(t.files.sort(), ["/a/x.txt", "/a/y.txt"], "written in /a, outside the resumed root /b");
 });
+
+test("callFiles: a patch header with a long run of spaces is read at once (the model writes the patch)", () => {
+  const t0 = performance.now();
+  const gap = " ".repeat(200_000);
+  assert.deepEqual(callFiles("apply_patch", `*** Add File: a${gap}b\n*** Update File: c.txt  \r\n*** Delete File:   \n`, "/x"), [`/x/a${gap}b`, "/x/c.txt"]);
+  assert.ok(performance.now() - t0 < 1000, "linear, not a stalled daemon");
+});
