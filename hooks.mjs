@@ -69,8 +69,12 @@ export function hookCommand({ node, script = POST_SCRIPT, hook, sink, waitMs, ke
   return [shq(node), shq(script), hook, shq(sink), String(waitMs), ...(keyFile ? [shq(keyFile)] : [])].join(" ");
 }
 
-/** PowerShell single-quoting (a quote doubles): the command Copilot runs on native Windows, where there is no bash. */
-export const psq = (s) => `'${String(s).replace(/'/g, "''")}'`;
+/**
+ * PowerShell single-quoting: the command Copilot runs on native Windows, where there is no bash. A
+ * quote doubles, and PowerShell takes the typographic ones (‘ ’ ‚ ‛) for a quote too: a data dir
+ * under `C:\Users\O’Brien` ended the string there and ran the rest as a command.
+ */
+export const psq = (s) => `'${String(s).replace(/['\u2018-\u201b]/g, "$&$&")}'`;
 
 /** The same command for PowerShell: the call operator, since the first word is a quoted path. */
 export function hookCommandPs({ node, script = POST_SCRIPT, hook, sink, waitMs, keyFile = "" }) {

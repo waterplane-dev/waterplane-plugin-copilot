@@ -306,3 +306,10 @@ test("an unsigned turn hook still counts for a session with no launch record (on
   api._hook.fn({ hook: "agentStop", payload: stop, keyed: false }, fakeHold());
   assert.deepEqual(got, ["ended"]);
 });
+
+test("PowerShell quoting doubles the typographic quotes too: PowerShell ends a string at any of them", async () => {
+  const { psq } = await import("../hooks.mjs");
+  assert.equal(psq("C:\\it's"), "'C:\\it''s'");
+  assert.equal(psq("a\u2018b\u2019c\u201ad\u201be"), "'a\u2018\u2018b\u2019\u2019c\u201a\u201ad\u201b\u201be'");
+  assert.equal(psq("\u201cplain\u201d"), "'\u201cplain\u201d'", "double quotes are literal inside single ones");
+});
