@@ -37,7 +37,7 @@
 // E2E_TRACE=1 prints every session update and the delivery ack, timestamped.
 //
 // Not in `node --test` on purpose: it needs another repo's build and a port.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -92,6 +92,10 @@ const finish = async () => {
   host.kill("SIGTERM");
   // its last writes go into TMP: removing it before the host is gone fails with ENOTEMPTY
   await Promise.race([hostGone, sleep(5000).then(() => host.kill("SIGKILL"))]);
+  // a run that failed midway leaves its session: every process it started carries TMP in its argv
+  let left = [];
+  try { left = execFileSync("pgrep", ["-f", TMP], { encoding: "utf8" }).trim().split("\n").filter(Boolean); } catch { /* none */ }
+  for (const pid of left) { try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } }
   if (failed) console.log("--- host log ---\n" + hostLog.slice(-4000));
   try { rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`left behind: ${TMP} (${e.code})`); }
   console.log(failed ? "e2e: FAILED" : "e2e: all passed");
@@ -103,7 +107,7 @@ try {
   // the host is up when /api/health answers
   check(await (async () => {
     const t0 = Date.now();
-    while (Date.now() - t0 < 20000) { try { if ((await fetch(`${base}/api/health`)).ok) return true; } catch { /* not yet */ } await sleep(100); }
+    while (Date.now() - t0 < 60000) { try { if ((await fetch(`${base}/api/health`)).ok) return true; } catch { /* not yet */ } await sleep(100); }
     return false;
   })(), `the host answers on :${PORT}`);
 

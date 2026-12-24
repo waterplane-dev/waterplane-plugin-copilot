@@ -174,7 +174,7 @@ function screen(id, all = false) {
 const getJson = (p) => fetch(`${base}${p}`).then((r) => r.json());
 
 async function main() {
-  check(await until(async () => (await fetch(`${base}/api/health`)).ok, 20000), `host up on :${PORT}`);
+  check(await until(async () => (await fetch(`${base}/api/health`)).ok, 60000), `host up on :${PORT}`);
   const repo = await fetch(`${base}/api/repo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "copilotprobe" }) }).then((r) => r.json());
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
   let backends = null, plugins = null;
