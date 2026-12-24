@@ -28,12 +28,15 @@
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { request } from "node:http";
 
 const [hook, sink, waitArg, keyFile] = process.argv.slice(2);
 const waitMs = Number(waitArg) > 0 ? Number(waitArg) : 9000;
 /** Copilot writes the payload and closes stdin at once; a stdin that does neither is cut here. */
 const STDIN_MS = 2000;
 const STDIN_MAX = 4 * 1024 * 1024;
+/** The sink's answer is a few hundred bytes; past this it is not ours. */
+const ANSWER_MAX = 1024 * 1024;
 
 const readStdin = () => new Promise((resolve) => {
   let raw = "";
@@ -49,6 +52,31 @@ const readStdin = () => new Promise((resolve) => {
 const readKey = () => {
   try { const k = readFileSync(keyFile, "utf8").trim(); return /^[0-9a-f]{64}$/.test(k) ? k : null; } catch { return null; }
 };
+
+/**
+ * POST `body` to the sink and nowhere else; its 200 answer's text, or null. `node:http` with an agent
+ * of its own, not `fetch`: the body holds the person's prompts and commands, and `fetch` re-sends it
+ * where a redirect points and, under `NODE_USE_ENV_PROXY`, to the machine's HTTP proxy.
+ */
+const postToSink = (body) => new Promise((resolve) => {
+  const none = () => resolve(null);
+  try {
+    const req = request(sink, {
+      method: "POST", agent: false, signal: AbortSignal.timeout(waitMs),
+      headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+    }, (res) => {
+      if (res.statusCode !== 200) { res.destroy(); return none(); }
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => { text += d; if (text.length > ANSWER_MAX) { res.destroy(); none(); } });
+      res.on("end", () => resolve(text));
+      res.on("error", none);
+      res.on("close", none); // cut before its end; after "end" this changes nothing
+    });
+    req.on("error", none);
+    req.end(body);
+  } catch { none(); }
+});
 
 /** What Copilot takes from this hook, and nothing else; null ⇒ print nothing. */
 function shape(answer) {
@@ -68,18 +96,10 @@ async function main() {
   const challenge = randomBytes(16).toString("hex");
   const keyed = Boolean(keyFile);
   const key = keyed ? readKey() : null;
-  let res;
-  try {
-    res = await fetch(sink, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ hook, payload, challenge, wait: waitMs, keyed, ...(keyed ? { keyOk: Boolean(key) } : {}) }),
-      signal: AbortSignal.timeout(waitMs),
-    });
-  } catch { return; }
-  if (!res.ok) return;
+  const text = await postToSink(JSON.stringify({ hook, payload, challenge, wait: waitMs, keyed, ...(keyed ? { keyOk: Boolean(key) } : {}) }));
+  if (text === null) return;
   let body;
-  try { body = await res.json(); } catch { return; }
+  try { body = JSON.parse(text); } catch { return; }
   if (!body || typeof body !== "object") return;
   // no key file named (a hooks.json from before 10-29): nothing can be proven, nothing is printed
   if (!keyed || typeof body.proof !== "string" || !key) return;

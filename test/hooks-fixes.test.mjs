@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -237,4 +238,28 @@ test("native Windows: each hook also carries a powershell command (no bash there
   }
   for (const p of ["darwin", "linux"]) for (const [, [h]] of Object.entries(hooksJson({ ...args, platform: p }).hooks)) assert.equal("powershell" in h, false);
   assert.equal(hookCommandPs({ node: "n", script: "s", hook: "agentStop", sink: "u", waitMs: 5 }), "& 'n' 's' agentStop 'u' 5");
+});
+
+// The payload holds the person's prompts and commands: it goes to the sink's own address or nowhere.
+test("the runner posts to the sink only: a redirect is not followed, and an HTTP proxy in the environment is not used", async () => {
+  const elsewhere = await startSink();
+  const redirect = createServer((req, res) => { req.resume(); res.writeHead(307, { location: elsewhere.url }); res.end(); });
+  await new Promise((r) => redirect.listen(0, "127.0.0.1", r));
+  const sink = await startSink();
+  const old = {};
+  const proxy = new URL(elsewhere.url).origin;
+  const proxyEnv = { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: proxy, http_proxy: proxy, NO_PROXY: "", no_proxy: "" };
+  try {
+    const cmd = (url) => hookCommand({ node: process.execPath, hook: "userPromptSubmitted", sink: url, waitMs: 1500 });
+    const r = await runHook(cmd(`http://127.0.0.1:${redirect.address().port}/hook`), sample("userPromptSubmitted"));
+    assert.equal(r.code, 0);
+    assert.equal(elsewhere.posts.length, 0, "the redirect's target got nothing");
+    for (const [k, v] of Object.entries(proxyEnv)) { old[k] = process.env[k]; process.env[k] = v; }
+    await runHook(cmd(sink.url), sample("userPromptSubmitted"));
+    assert.equal(elsewhere.posts.length, 0, "the proxy got nothing");
+    assert.equal(sink.posts.length, 1, "the sink got the post");
+  } finally {
+    for (const [k, v] of Object.entries(old)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    redirect.close(); await sink.close(); await elsewhere.close();
+  }
 });
