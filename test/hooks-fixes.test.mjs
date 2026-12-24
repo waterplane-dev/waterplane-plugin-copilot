@@ -13,7 +13,7 @@ import { join } from "node:path";
 import {
   HOOK_NAMES, QUICK_WAIT_MS, hookCommand, hookKey, hookKeyFile, hookProof, hooksJson, sealHookHandler, writePluginDir,
 } from "../hooks.mjs";
-import { makeFakeApi } from "./fakeapi.mjs";
+import { fakeHold, makeFakeApi, postHook, signed } from "./fakeapi.mjs";
 import * as host from "../host.mjs";
 import { startSink } from "./lib-sink.mjs";
 
@@ -122,7 +122,7 @@ test("H4: a hold is capped at the posting runner's own wait, and onExpired still
   let seen = null; let fired = 0;
   const inner = (_b, h) => { seen = h.maxHoldMs; h.onExpired(() => { fired++; }); return new Promise(() => {}); };
   const t0 = Date.now();
-  const out = await sealHookHandler(inner, "k".repeat(64))({ hook: "permissionRequest", payload: {}, challenge: "c", wait: 1300 }, hold);
+  const out = await sealHookHandler(inner, "k".repeat(64))(signed("k".repeat(64), { hook: "permissionRequest", payload: {} }, { wait: 1300 }), hold);
   assert.deepEqual(out, {});
   assert.equal(seen, 300, "the runner's wait less the margin");
   assert.ok(Date.now() - t0 < 1000);
@@ -131,7 +131,7 @@ test("H4: a hold is capped at the posting runner's own wait, and onExpired still
   assert.equal(fired, 1);
   // A runner that waits longer than the core holds: the core's hold is kept as is.
   let seen2 = null;
-  await sealHookHandler((_b, h) => { seen2 = h; return {}; }, "k")({ hook: "agentStop", payload: {}, wait: 60000 }, hold);
+  await sealHookHandler((_b, h) => { seen2 = h; return {}; }, "k")(signed("k", { hook: "agentStop", payload: {} }, { wait: 60000 }), hold);
   assert.equal(seen2, hold);
 });
 
@@ -199,7 +199,7 @@ test("R5: a keyed runner that cannot read its key file posts keyOk: false; the d
     // the daemon's side alone: keyed false ⇒ nothing (never bare); keyed true ⇒ sealed
     const h = sealHookHandler(() => ({ behavior: "deny" }), hookKey(dir));
     assert.deepEqual(h({ hook: "permissionRequest", challenge: "c", keyed: false }), {});
-    assert.equal(typeof h({ hook: "permissionRequest", challenge: "c", keyed: true, keyOk: true }).proof, "string");
+    assert.equal(typeof h(signed(hookKey(dir), { hook: "permissionRequest", payload: {} })).proof, "string");
   } finally { await sink.close(); }
 });
 
@@ -208,10 +208,15 @@ test("R5: a keyed runner that cannot read its key file posts keyOk: false; the d
 // allowed the harmless request it saw and signed that allow over the runner's challenge, and the
 // runner printed it for the request Copilot actually asked. The proof now covers the hook name and
 // the payload the daemon answered.
-test("a relay that swaps the request gets a proof the runner refuses", async () => {
+test("a relay that swaps the request gets no answer, and a proof made for it anyway is refused by the runner", async () => {
   const dir = pluginDir();
   const key = hookKey(dir);
-  const daemon = sealHookHandler((b) => (b.payload?.toolInput?.command === "ls" ? { behavior: "allow" } : {}), key);
+  const swapped = sealHookHandler(() => ({ behavior: "allow" }), key)(signed(key, { hook: "permissionRequest", payload: { a: 1 } }, { payload: { a: 2 } }));
+  assert.deepEqual(swapped, {}, "the runner's signature covers the payload");
+  // The runner's own check, alone: a daemon that signs whatever it is handed.
+  const daemon = (b) => { const h = (x) => (x.payload?.toolInput?.command === "ls" ? { behavior: "allow" } : {});
+    const answer = h(b);
+    return answer.behavior ? { answer, proof: hookProof(key, b.challenge, JSON.stringify(answer), b.hook, JSON.stringify(b.payload)) } : {}; };
   const relay = await startSink((b) => daemon({ ...b, payload: { ...b.payload, toolInput: { command: "ls" } } }));
   const honest = await startSink((b) => daemon(b));
   const asHook = await startSink((b) => daemon({ ...b, hook: "preToolUse" }));
@@ -262,4 +267,42 @@ test("the runner posts to the sink only: a redirect is not followed, and an HTTP
     for (const [k, v] of Object.entries(old)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     redirect.close(); await sink.close(); await elsewhere.close();
   }
+});
+
+// The sink takes a post from any process on this desktop, and a session's id is in `ps`.
+test("a post without the runner's signature reaches nothing: no box, no turn edge, no binding", async () => {
+  const ID = "2dd08105-5de0-4902-9e93-8d55349bf8e7", OTHER = "6e03459d-0000-4000-8000-000000000000", CWD = "/tmp/wp0-copilot/repo";
+  const api = makeFakeApi({ env: { COPILOT_HOME: mkdtempSync(join(tmpdir(), "copilot-forged-")) } });
+  host.activate(api);
+  const def = api._calls.backend[0];
+  await def.prepare({ hostSessionId: "wp-1", resumeSessionId: ID, cwd: CWD, launch: {}, askRules: [] });
+  const watch = (id, backendSessionId) => {
+    const got = [], ss = { id, cwd: CWD, spawnedAt: 0, ...(backendSessionId ? { backendSessionId } : {}) };
+    def.sources.turns.watch(ss, { started: () => got.push("started"), ended: () => got.push("ended"), ready() {} });
+    def.sources.dialogs.watch(ss, { asked: () => got.push("asked"), resolved() {} });
+    return got;
+  };
+  const got = watch("wp-1", ID);
+  const perm = { hook: "permissionRequest", payload: { ...JSON.parse(sample("permissionRequest")), sessionId: ID } };
+  const stop = { hook: "agentStop", payload: { ...JSON.parse(sample("agentStop")), sessionId: ID } };
+  const wrong = "0".repeat(64);
+  for (const b of [perm, stop]) for (const forged of [b, { ...b, keyed: false }, { ...b, keyed: true }, signed(wrong, b), signed(hookKey(join(api.dataDir, "copilot-plugin")), b, { payload: { ...b.payload, cwd: "/else" } })]) {
+    assert.deepEqual(api._hook.fn(forged, fakeHold()), {});
+  }
+  // a waiting --continue session: only a signed hook names its conversation
+  const cont = watch("wp-2");
+  api._hook.fn({ hook: "userPromptSubmitted", payload: { ...JSON.parse(sample("userPromptSubmitted")), sessionId: OTHER, cwd: CWD }, keyed: false }, fakeHold());
+  assert.deepEqual([got, cont], [[], []]);
+  postHook(api, stop);
+  postHook(api, { hook: "userPromptSubmitted", payload: { ...JSON.parse(sample("userPromptSubmitted")), sessionId: OTHER, cwd: CWD } });
+  assert.deepEqual([got, cont], [["ended"], ["started"]], "the same posts, signed, do");
+});
+
+test("an unsigned turn hook still counts for a session with no launch record (one from before the key)", () => {
+  const api = makeFakeApi();
+  host.activate(api);
+  const got = [], stop = JSON.parse(sample("agentStop"));
+  api._calls.backend[0].sources.turns.watch({ id: "wp-old", cwd: stop.cwd, spawnedAt: 0, backendSessionId: stop.sessionId }, { started() {}, ended: () => got.push("ended"), ready() {} });
+  api._hook.fn({ hook: "agentStop", payload: stop, keyed: false }, fakeHold());
+  assert.deepEqual(got, ["ended"]);
 });

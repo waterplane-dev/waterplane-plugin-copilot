@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeFakeApi, fakeHold } from "./fakeapi.mjs";
+import { makeFakeApi, postHook } from "./fakeapi.mjs";
 import * as host from "../host.mjs";
 import { askRuleMatches, hookAskRuleHit } from "../dialogs.mjs";
 
@@ -29,7 +29,7 @@ async function launched(permissionMode, { askRules = RULES, events = null } = {}
   def.sources.turns.watch(ss, { started() {}, ended() {}, ready() {} });
   const asked = [];
   def.sources.dialogs.watch(ss, { asked: (d) => asked.push(d), resolved() {} });
-  const post = (toolInput, toolName = "bash") => api._hook.fn({ hook: "permissionRequest", payload: { hookName: "permissionRequest", sessionId: ID, cwd: "/tmp/wp0-copilot/repo", toolName, toolInput, permissionSuggestions: [] } }, fakeHold());
+  const post = (toolInput, toolName = "bash") => postHook(api, { hook: "permissionRequest", payload: { hookName: "permissionRequest", sessionId: ID, cwd: "/tmp/wp0-copilot/repo", toolName, toolInput, permissionSuggestions: [] } });
   return { api, plan, asked, post };
 }
 

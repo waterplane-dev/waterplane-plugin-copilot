@@ -20,11 +20,11 @@
  * launch (the sink's port is the daemon's, and may change between runs), and
  * rewritten only when its bytes change.
  */
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFailed } from "./warn.mjs";
+import { readFailed, warn } from "./warn.mjs";
 import { privateDir } from "./paths.mjs";
 
 /** The 13 hook names `/env` listed on 1.0.91 (unchanged from 1.0.44). */
@@ -129,12 +129,34 @@ export const hookProof = (key, challenge, answerJson, hook = "", payloadJson = "
     .digest("hex");
 
 /**
+ * What a keyed runner signs its post with (hook/post.mjs computes the same). The sink takes a post
+ * from any process on this desktop, other users' included, and a session's id is in `ps`
+ * (`--session-id=`): unsigned, any of them could raise a permission box on the phone, end a turn,
+ * or hand a waiting `--continue` session somebody else's conversation. The `post` line keeps this
+ * apart from `hookProof`, so neither can be passed off as the other.
+ */
+export const hookAuth = (key, challenge, hook = "", payloadJson = "null") =>
+  createHmac("sha256", key)
+    .update(`post\n${challenge}\n${hook}\n${createHash("sha256").update(payloadJson).digest("hex")}`)
+    .digest("hex");
+
+/** Did a runner that can read our key make this post, for this hook and payload? */
+function authentic(body, key, hook, payloadJson) {
+  if (!key || typeof body.auth !== "string" || !/^[0-9a-f]{32}$/.test(body.challenge)) return false;
+  const want = Buffer.from(hookAuth(key, body.challenge, hook, payloadJson), "hex");
+  const got = Buffer.from(body.auth, "hex");
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+/**
  * Wrap an `onHook` handler:
- * - seal: a non-empty answer goes back as `{answer, proof}` over the post's `challenge`. A runner
- *   whose command line names no key file (`keyed: false`, a session from before 10-29) gets no
- *   answer, and its permissionRequest is declined without asking the handler (Copilot then shows
- *   its own dialog, which the phone answers by keys); one naming a key it cannot read
- *   (`keyOk: false`) gets none either, again without asking the handler;
+ * - check: a post that says it is `keyed` must carry the runner's signature (`hookAuth`), or it is
+ *   answered `{}` and never reaches the handler; so is one whose runner cannot read its key file
+ *   (`keyOk: false`), which would print no answer anyway. Any other post is a session from before
+ *   the key (10-29), or not ours: its permissionRequest is declined (Copilot then shows its own
+ *   dialog, which the phone answers by keys), it never gets an answer, and the handler decides
+ *   what its other hooks may still do (`keylessAllowed` in host.mjs);
+ * - seal: a non-empty answer goes back as `{answer, proof}` over the post's `challenge`;
  * - cap the hold at the wait of THIS post's runner (`wait`, minus a margin): a session launched
  *   before holdMs was raised keeps its old, shorter hook timeout, and an answer past its runner's
  *   wait would settle a hook nobody reads (and tell the phone it worked). The capped hold's
@@ -142,23 +164,21 @@ export const hookProof = (key, challenge, answerJson, hook = "", payloadJson = "
  */
 export function sealHookHandler(fn, key) {
   return (body, hold) => {
-    // the runner names a key file it cannot read: it would print nothing, so no answer can land —
-    // decline at once rather than ask the phone and report a tap that never reached Copilot
-    if (body?.keyed === true && body.keyOk === false) return {};
-    // a session launched before the key file (10-29): its runner prints nothing unproven, so a
-    // permission box could never land — not asked; its other hooks still reach the handler
-    if (body?.keyed === false && body.hook === "permissionRequest") return {};
-    const challenge = typeof body?.challenge === "string" ? body.challenge : "";
+    if (!body || typeof body !== "object") return {};
+    const keyed = body.keyed === true;
+    const challenge = typeof body.challenge === "string" ? body.challenge : "";
     // what the runner will check the proof against, read before the handler sees the body
-    const hook = typeof body?.hook === "string" ? body.hook : "";
-    const payloadJson = JSON.stringify(body?.payload ?? null);
+    const hook = typeof body.hook === "string" ? body.hook : "";
+    const payloadJson = JSON.stringify(body.payload ?? null);
+    if (keyed ? !authentic(body, key, hook, payloadJson) : hook === "permissionRequest") {
+      if (keyed) warn("hook-auth", body.keyOk === false
+        ? "a hook could not read its key file, so its post was ignored and its questions stay at the terminal"
+        : "a hook post without a valid signature was ignored (another process on this desktop, or a hook that ran across a restart)");
+      return {};
+    }
     const seal = (a) => {
       if (!a || typeof a !== "object" || Array.isArray(a) || Object.keys(a).length === 0) return {};
-      // a runner with no key file prints nothing unproven: nothing is sent to it
-      if (body.keyed === false) return {};
-      // no challenge or key (a caller that is not the runner, e.g. a test): bare — the keyed
-      // runner prints only a proven answer, so this never reaches Copilot
-      if (!challenge || !key) return a;
+      if (!keyed) return {}; // a runner with no key file prints nothing unproven: nothing is sent to it
       const answer = JSON.stringify(a);
       return { answer: a, proof: hookProof(key, challenge, answer, hook, payloadJson) };
     };

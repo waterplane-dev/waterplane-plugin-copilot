@@ -9,7 +9,10 @@
  * permissionRequest's `behavior` allow|deny + `message`; the other hooks print
  * nothing). The sink has no auth, and while the daemon is down any local
  * process may hold its port: without the key it cannot answer for the daemon.
- * `wait` lets the daemon cap its hold under this runner's own wait.
+ * `wait` lets the daemon cap its hold under this runner's own wait. The post is
+ * signed the same way (`auth` = HMAC-SHA256(key, "post" \n challenge \n hook \n
+ * sha256(JSON(payload)))): the daemon ignores a keyed post without it, so no
+ * other process on the desktop can speak for this session.
  *
  * `keyed` says whether this command line names a key file. A session launched
  * before the key existed keeps its old hooks.json (no key-file arg) but runs
@@ -96,7 +99,9 @@ async function main() {
   const challenge = randomBytes(16).toString("hex");
   const keyed = Boolean(keyFile);
   const key = keyed ? readKey() : null;
-  const text = await postToSink(JSON.stringify({ hook, payload, challenge, wait: waitMs, keyed, ...(keyed ? { keyOk: Boolean(key) } : {}) }));
+  const asked = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  const auth = key ? { auth: createHmac("sha256", key).update(`post\n${challenge}\n${hook}\n${asked}`).digest("hex") } : {};
+  const text = await postToSink(JSON.stringify({ hook, payload, challenge, wait: waitMs, keyed, ...(keyed ? { keyOk: Boolean(key) } : {}), ...auth }));
   if (text === null) return;
   let body;
   try { body = JSON.parse(text); } catch { return; }
@@ -105,7 +110,6 @@ async function main() {
   if (!keyed || typeof body.proof !== "string" || !key) return;
   // the proof covers what the daemon answered: this hook, this payload, this answer (a relay on an
   // old port must not get an allow for a request it swapped, signed over this runner's challenge)
-  const asked = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
   const want = createHmac("sha256", key).update(`${challenge}\n${hook}\n${asked}\n${JSON.stringify(body.answer)}`).digest();
   let got;
   try { got = Buffer.from(body.proof, "hex"); } catch { return; }

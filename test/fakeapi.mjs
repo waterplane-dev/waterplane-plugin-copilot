@@ -12,6 +12,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { randomBytes } from "node:crypto";
+import { hookAuth, hookKey } from "../hooks.mjs";
 
 const LIVE = process.env.WATERPLANE_REPO || process.env.MAIN_REPO;
 export const KIT_URL = LIVE
@@ -32,4 +34,17 @@ export function makeFakeApi({ env = {}, settings = {}, sink, legacy = false, dia
     ...(dialogKeysThenTyped ? { supports: { dialogKeysThenTyped: true } } : {}),
     ...(legacy ? { omit: ["ruleAllows", "rules", "forgetRules"] } : {}),
   });
+}
+
+/** A hook post signed as hook/post.mjs signs it, with `key`. `over` replaces fields after signing (a forgery). */
+export function signed(key, { hook, payload }, over = {}) {
+  const challenge = randomBytes(16).toString("hex");
+  return { hook, payload, challenge, keyed: true, keyOk: true, auth: hookAuth(key, challenge, hook, JSON.stringify(payload ?? null)), ...over };
+}
+
+/** Post one signed hook through the plugin's registered handler; its answer without the proof (a Promise stays one). */
+export function postHook(api, body, hold = fakeHold()) {
+  const bare = (r) => (r && typeof r === "object" && "proof" in r ? r.answer : r);
+  const r = api._hook.fn(signed(hookKey(join(api.dataDir, "copilot-plugin")), body), hold);
+  return r && typeof r.then === "function" ? r.then(bare) : bare(r);
 }

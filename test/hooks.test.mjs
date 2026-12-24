@@ -65,7 +65,8 @@ test("the generated command posts {hook, payload} with node alone, and prints th
     const r1 = await runHook(hooks.permissionRequest[0].bash, sample("permissionRequest"));
     assert.equal(r1.code, 0);
     assert.deepEqual(JSON.parse(r1.out), { behavior: "allow" });
-    const { challenge, wait, keyed, keyOk, ...post } = sink.posts[0];
+    const { challenge, wait, keyed, keyOk, auth, ...post } = sink.posts[0];
+    assert.match(auth, /^[0-9a-f]{64}$/);
     assert.equal(keyed && keyOk, true);
     assert.deepEqual(post, { hook: "permissionRequest", payload: JSON.parse(sample("permissionRequest")) });
     assert.match(challenge, /^[0-9a-f]{32}$/);

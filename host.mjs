@@ -256,13 +256,23 @@ export function allowAllAnswer({ launches, dialogs, slot, payload, rulesSupporte
   return { behavior: "allow" };
 }
 
+/**
+ * May a post with no signature (hooks.mjs `sealHookHandler`: not `keyed`) still move this slot?
+ * Only for a session whose launch has no record: those from before the hook key (10-29) keep their
+ * turn edges, while every launch recorded since names a key file, so an unsigned post for one is
+ * another process speaking for it.
+ */
+const keylessAllowed = (launches, slot) => !launches?.get(slot.hostId);
+
 /** The `onHook` handler. Exported for tests. */
 export function makeHookHandler({ router, dialogs, now = Date.now, attended = () => true, ruleAllows = null, launches = null, rulesSupported = true }) {
   return (body, hold) => {
     const msg = parseHookPost(body);
     if (!msg) return {};
-    const slot = router.route(msg.payload);
+    const keyed = body.keyed === true; // then its signature was checked before this handler
+    const slot = router.route(msg.payload, { known: !keyed });
     if (!slot) return {}; // not a session this host launched, or ambiguous: Copilot goes its own way
+    if (!keyed && !keylessAllowed(launches, slot)) return {};
     noteHook(router, slot, msg.hook);
     const e = turnEdge(msg.hook, msg.payload, now());
     // `sessionStart` fires lazily, right AFTER the first prompt's userPromptSubmitted (measured), so

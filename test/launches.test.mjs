@@ -7,7 +7,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as host from "../host.mjs";
-import { fakeHold, makeFakeApi } from "./fakeapi.mjs";
+import { fakeHold, makeFakeApi, postHook } from "./fakeapi.mjs";
 
 const ID7 = "77777777-2222-4333-8444-555555555555";
 const ID8 = "88888888-2222-4333-8444-555555555555";
@@ -51,7 +51,7 @@ test("through activate: prepare() writes the launch to the data dir, and a secon
     const post = (hostId, sessionId) => {
       const ss = { id: hostId, cwd: d, spawnedAt: 0, backendSessionId: sessionId };
       b._calls.backend[0].sources.turns.watch(ss, { started() {}, ended() {}, ready() {} });
-      return b._hook.fn({ hook: "permissionRequest", payload: { hookName: "permissionRequest", sessionId, cwd: d, toolName: "bash", toolInput: { command: "ls" }, permissionSuggestions: [] } }, fakeHold());
+      return postHook(b, { hook: "permissionRequest", payload: { hookName: "permissionRequest", sessionId, cwd: d, toolName: "bash", toolInput: { command: "ls" }, permissionSuggestions: [] } }, fakeHold());
     };
     assert.deepEqual(post("wp-7", ID7), { behavior: "allow" }, "wp-7 was launched --allow-all before the restart");
     assert.ok(post("wp-8", ID8) instanceof Promise, "a session with no record is held");

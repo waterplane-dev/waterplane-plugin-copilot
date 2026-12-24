@@ -199,12 +199,15 @@ export function createSlots({ bind = null, now = Date.now } = {}) {
     return null;
   }
 
-  /** The slot a hook payload belongs to, or null (not ours, or cannot say yet). */
-  function route(payload) {
+  /**
+   * The slot a hook payload belongs to, or null (not ours, or cannot say yet). `known`: only a slot
+   * already on that id — nothing is bound or followed on the word of a post nobody signed.
+   */
+  function route(payload, { known = false } = {}) {
     const sid = payload && typeof payload.sessionId === "string" ? payload.sessionId.toLowerCase() : null;
     if (!sid || !SESSION_ID_RE.test(sid)) return null;
     const hit = byId.get(sid);
-    if (hit) return hit;
+    if (hit || known) return hit ?? null;
     const forked = followFork(sid);
     if (forked) return forked;
     const cwd = real(payload.cwd);

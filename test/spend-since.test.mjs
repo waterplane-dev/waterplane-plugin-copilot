@@ -77,7 +77,7 @@ test("through activate: a session re-attached after a restart counts from its re
     mkdirSync(join(d, "home", "session-state", ID), { recursive: true });
     writeFileSync(join(d, "home", "session-state", ID, "events.jsonl"), [
       ev("session.start", t0 - 86_400_000), ev("session.usage_checkpoint", t0 - 86_000_000, { totalNanoAiu: 2e9 }), // an earlier run
-      ev("session.resume", t0 + 10), ev("session.usage_checkpoint", t0 + 20, { totalNanoAiu: 2.5e9 }), // this launch
+      ev("session.resume", t0 + 30_000), ev("session.usage_checkpoint", t0 + 40_000, { totalNanoAiu: 2.5e9 }), // this launch (well after prepare(), however slow it was)
     ].join("\n") + "\n");
     const b = mk(); b.dataDir = a.dataDir; host.activate(b); // the restart
     const ss = { id: "wp-1", cwd: d, spawnedAt: t0 + 60_000, backendSessionId: ID }; // picked back up a minute later

@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { makeFakeApi, fakeHold } from "./fakeapi.mjs";
+import { makeFakeApi, fakeHold, postHook } from "./fakeapi.mjs";
 import * as host from "../host.mjs";
 
 const REPO = new URL("..", import.meta.url).pathname;
@@ -95,21 +95,21 @@ test("hooks posted to the sink become turn edges and channel health on the right
   const handle = await def.sources.attach(ss, (h) => healths.push(h.state));
   const edges = [];
   def.sources.turns.watch(ss, { started: () => edges.push("started"), ended: () => edges.push("ended"), ready: () => edges.push("ready") });
-  const post = (hook) => api._hook.fn({ hook, payload: sample(hook) }, fakeHold());
+  const post = (hook) => postHook(api, { hook, payload: sample(hook) }, fakeHold());
 
   assert.deepEqual(post("userPromptSubmitted"), {});
   assert.equal(handle.health().state, "up");
   post("sessionStart");
   post("preToolUse");
   const hold = fakeHold();
-  const held = api._hook.fn({ hook: "permissionRequest", payload: sample("permissionRequest") }, hold);
+  const held = postHook(api, { hook: "permissionRequest", payload: sample("permissionRequest") }, hold);
   assert.ok(held instanceof Promise, "a permission request is HELD for a tap");
   hold._expire(); // the core answers {} itself; the promise is left to it
   post("agentStop");
   assert.deepEqual(edges, ["started", "ended"], "sessionStart's ready is not passed on inside a turn; agentStop ends it at once (the host waits for the fresh context sample)");
   post("sessionEnd");
   assert.equal(handle.health().state, "down");
-  assert.deepEqual(api._hook.fn({ hook: "agentStop", payload: { ...sample("agentStop"), sessionId: "6e03459d-0000-4000-8000-000000000000" } }, fakeHold()), {}, "not ours: {} and nothing else");
+  assert.deepEqual(postHook(api, { hook: "agentStop", payload: { ...sample("agentStop"), sessionId: "6e03459d-0000-4000-8000-000000000000" } }, fakeHold()), {}, "not ours: {} and nothing else");
   assert.deepEqual(api._hook.fn({ nonsense: true }, fakeHold()), {});
   assert.deepEqual(edges, ["started", "ended"]);
   await handle.close();
@@ -133,9 +133,9 @@ test("a permission hook is held only when someone can answer it: a phone watchin
   const def = api._calls.backend[0];
   const ss = { id: "wp-1", cwd: "/tmp/wp0-copilot/repo", spawnedAt: 0, backendSessionId: ID };
   const handle = await def.sources.attach(ss, () => {});
-  const perm = () => api._hook.fn({ hook: "permissionRequest", payload: sample("permissionRequest") }, fakeHold());
+  const perm = () => postHook(api, { hook: "permissionRequest", payload: sample("permissionRequest") }, fakeHold());
   try {
-    api._hook.fn({ hook: "userPromptSubmitted", payload: sample("userPromptSubmitted") }, fakeHold());
+    postHook(api, { hook: "userPromptSubmitted", payload: sample("userPromptSubmitted") }, fakeHold());
     sess = { watched: false, mayAnswer: false };
     assert.deepEqual(perm(), {}, "nobody watching: answered {} at once, no 8 s wait");
     sess = { watched: true, mayAnswer: false };
@@ -158,7 +158,7 @@ test("a rule a PERSON made (host-kept) answers the same command through the host
   def.sources.turns.watch(ss, { started() {}, ended() {}, ready() {} });
   const asked = [];
   def.sources.dialogs.watch(ss, { asked: (d) => asked.push(d), resolved() {} });
-  const post = (command, hold) => api._hook.fn({ hook: "permissionRequest", payload: { ...sample("permissionRequest"), sessionId: ID, toolInput: { command } } }, hold);
+  const post = (command, hold) => postHook(api, { hook: "permissionRequest", payload: { ...sample("permissionRequest"), sessionId: ID, toolInput: { command } } }, hold);
   const held = post("touch a.txt", fakeHold());
   for (let i = 0; i < 40 && !asked.length; i++) await new Promise((r) => setTimeout(r, 50)); // no tool call on disk: published after the wait
   assert.equal(asked.length, 1);
