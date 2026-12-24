@@ -11,7 +11,7 @@
 import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readFailed } from "./warn.mjs";
+import { isAbsent, readFailed } from "./warn.mjs";
 
 /**
  * Make `dir` (and its parents) and leave it 0700. `mkdirSync`'s `mode` applies only to a dir it
@@ -58,11 +58,13 @@ const pidAlive = (pid) => {
 
 /**
  * The pid holding this session right now, or null. A lock whose pid is gone
- * (a crash leaves one behind) is not a holder. `alive` is injectable for tests.
+ * (a crash leaves one behind) is not a holder. `alive` is injectable for tests. `strict` (here,
+ * in `logHolder` and `workspaceFields`): a failure that is not absence throws instead of reading as
+ * "nobody" — a delete must know, a health poll may guess.
  */
-export function liveHolder(dir, alive = pidAlive) {
+export function liveHolder(dir, alive = pidAlive, { strict = false } = {}) {
   let names;
-  try { names = readdirSync(dir); } catch (e) { readFailed(e, "reading a directory", dir); return null; }
+  try { names = readdirSync(dir); } catch (e) { readFailed(e, "reading a directory", dir); if (strict && !isAbsent(e)) throw e; return null; }
   for (const n of names) {
     const m = /^inuse\.(\d+)\.lock$/.exec(n);
     if (m && alive(Number(m[1]))) return Number(m[1]);
@@ -77,11 +79,11 @@ export function liveHolder(dir, alive = pidAlive) {
  * Mission Control session host_type, repository, remote_steerable, mc_task_id, mc_session_id,
  * mc_last_event_id).
  */
-export function workspaceFields(dir) {
+export function workspaceFields(dir, { strict = false } = {}) {
   const p = join(dir, "workspace.yaml");
   if (!existsSync(p)) return null;
   let text;
-  try { text = readFileSync(p, "utf8"); } catch (e) { readFailed(e, "reading a file", p); return null; }
+  try { text = readFileSync(p, "utf8"); } catch (e) { readFailed(e, "reading a file", p); if (strict && !isAbsent(e)) throw e; return null; }
   const out = {};
   for (const m of text.matchAll(/^([a-z_]+):[ \t]*(.*)$/gm)) out[m[1]] = yamlScalar(m[2].trim());
   return out;
@@ -121,9 +123,9 @@ const WS_INIT_RE = /Workspace initialized: ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 const logCache = new Map(); // log path → { offset, last, tail }
 const LOG_READ_MAX = 1024 * 1024;
 
-function lastWorkspace(path) {
+function lastWorkspace(path, strict) {
   let fd;
-  try { fd = openSync(path, "r"); } catch (e) { readFailed(e, "opening a log", path); logCache.delete(path); return null; }
+  try { fd = openSync(path, "r"); } catch (e) { readFailed(e, "opening a log", path); logCache.delete(path); if (strict && !isAbsent(e)) throw e; return null; }
   try {
     const size = fstatSync(fd).size;
     let c = logCache.get(path);
@@ -143,17 +145,17 @@ function lastWorkspace(path) {
   } finally { closeSync(fd); }
 }
 
-export function logHolder(home, id, alive = pidAlive) {
+export function logHolder(home, id, alive = pidAlive, { strict = false } = {}) {
   const dir = join(home, "logs");
   let names;
-  try { names = readdirSync(dir); } catch (e) { readFailed(e, "listing Copilot's logs dir", dir); return null; }
+  try { names = readdirSync(dir); } catch (e) { readFailed(e, "listing Copilot's logs dir", dir); if (strict && !isAbsent(e)) throw e; return null; }
   const want = String(id).toLowerCase();
   for (const n of names) {
     const m = /^process-\d+-(\d+)\.log$/.exec(n);
     if (!m) continue;
     const path = join(dir, n);
     if (!alive(Number(m[1]))) { logCache.delete(path); continue; }
-    if (lastWorkspace(path) === want) return Number(m[1]);
+    if (lastWorkspace(path, strict) === want) return Number(m[1]);
   }
   return null;
 }

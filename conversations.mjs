@@ -67,8 +67,8 @@ async function headLines(path) {
 }
 
 /** `{ cwd, name, remote, firstPrompt }` for one session dir, off workspace.yaml and the log's head. */
-async function describe(dir) {
-  const ws = workspaceFields(dir);
+async function describe(dir, opts) {
+  const ws = workspaceFields(dir, opts);
   const head = await headLines(join(dir, "events.jsonl"));
   let cwd = ws?.cwd || null;
   if (!cwd) {
@@ -141,7 +141,8 @@ export async function listConversations(home, cwd, { limit = LIST_LIMIT } = {}) 
  * Delete one session dir, or refuse in words. Refused: a malformed id; a dir that is not strictly
  * inside `<home>/session-state` once symlinks are resolved (or is itself a symlink); a different
  * cwd; a session synced to GitHub (mc_task_id / mc_session_id); one a Copilot process holds (lock or process log);
- * one this host has routed to a live session (`held`). Deletes THAT ONE DIR only.
+ * one this host has routed to a live session (`held`); one whose files or Copilot's logs cannot be
+ * read, since they are what says whether it is synced or open. Deletes THAT ONE DIR only.
  */
 export async function removeConversation(home, cwd, id, { alive, held = () => false } = {}) {
   if (typeof id !== "string" || !SESSION_ID_RE.test(id)) return { ok: false, reason: "that is not a Copilot session id" };
@@ -152,14 +153,17 @@ export async function removeConversation(home, cwd, id, { alive, held = () => fa
   if (realDir !== join(realRoot, id) || !realDir.startsWith(realRoot + sep)) {
     return { ok: false, reason: "that conversation's folder is not inside Copilot's session-state folder, so it is left alone" };
   }
-  const d = await describe(realDir);
+  const cannotTell = (e) => ({ ok: false, reason: `Copilot's files could not be read (${e?.code ?? "error"}), so it is not known whether that conversation is in use; it is left alone` });
+  let d;
+  try { d = await describe(realDir, { strict: true }); } catch (e) { return cannotTell(e); }
   const want = await real(cwd);
   if (!d.cwd || !want || (await real(d.cwd)) !== want) return { ok: false, reason: "that conversation belongs to a different folder" };
   if (d.remote) return { ok: false, reason: "that conversation is synced to GitHub; delete it in Copilot, which removes the synced copy too" };
   const lid = id.toLowerCase();
   if (held(lid)) return { ok: false, reason: "that conversation is open in a session on this host — close it first" };
-  const holderArgs = alive ? [alive] : [];
-  if (liveHolder(realDir, ...holderArgs) !== null || logHolder(home, lid, ...holderArgs) !== null) {
+  let holder;
+  try { holder = liveHolder(realDir, alive, { strict: true }) ?? logHolder(home, lid, alive, { strict: true }); } catch (e) { return cannotTell(e); }
+  if (holder !== null) {
     return { ok: false, reason: "that conversation is open in a Copilot process on this desktop — close it there first" };
   }
   try { await rm(realDir, { recursive: true, force: false }); } catch (e) { readFailed(e, "deleting a conversation", realDir); return { ok: false, reason: `delete failed (${e?.code ?? "error"})` }; }

@@ -16,6 +16,7 @@
 
 /** The codes that mean "not there". */
 export const ABSENT = Object.freeze(["ENOENT", "ENOTDIR"]);
+export const isAbsent = (e) => ABSENT.includes(e?.code);
 /** One line per key at most this often. */
 export const WARN_EVERY_MS = 3_600_000;
 const KEYS_MAX = 256;

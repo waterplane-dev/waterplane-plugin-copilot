@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConversationSource, HEAD_BYTES, HEAD_MAX, listConversations, removeConversation } from "../conversations.mjs";
@@ -199,4 +199,23 @@ test("list: a repeat listing re-reads only what changed — a rename, a first pr
   writeFileSync(join(a, "workspace.yaml"), `id: ${A}\ncwd: ${w.other}\n`);
   assert.deepEqual((await listConversations(w.home, w.repo)).map((r) => r.id), [B]);
   assert.deepEqual((await listConversations(w.home, w.other)).map((r) => r.id), [A]);
+});
+
+test("remove: refuses when what would say the conversation is open or synced cannot be read", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
+  const w = world();
+  const dir = session(w.home, A, { cwd: w.repo, events: startLine(w.repo) + userMsg("hi") });
+  const logs = join(w.home, "logs");
+  mkdirSync(logs);
+  const log = join(logs, "process-1-777.log");
+  writeFileSync(log, `Workspace initialized: ${A}\n`);
+  for (const p of [logs, log, join(dir, "workspace.yaml")]) {
+    const mode = statSync(p).mode & 0o777;
+    chmodSync(p, 0);
+    try {
+      const r = await removeConversation(w.home, w.repo, A, { alive: (pid) => pid === 777 });
+      assert.equal(r.ok, false, p);
+      assert.match(r.reason, /could not be read \(EACCES\)/, p);
+    } finally { chmodSync(p, mode); }
+    assert.ok(existsSync(join(dir, "events.jsonl")), "nothing deleted");
+  }
 });
